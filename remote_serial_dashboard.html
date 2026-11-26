@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>远程驱动板串口调试工具 · 项目看板</title>
+<link rel="stylesheet" href="/api/worktable/template/dshell.css" />
+<style>
+  /* 最小自造样式：仅流程图 / 步骤编号 / 代码块 / 清单勾选 */
+  .flow { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+  .flow-box { border: 1px solid var(--dsw-alias-border-l1, #262b36); border-radius: 10px;
+              background: var(--dsw-alias-fill-l1, rgba(255,255,255,.02)); padding: 8px 12px; min-width: 132px; }
+  .flow-box b { display: block; font-size: 12.5px; color: var(--dsw-alias-label-primary, #e6e8eb); }
+  .flow-box span { font-size: 11px; color: var(--dsw-alias-label-secondary, #9aa4b2); }
+  .flow-arrow { align-self: center; color: var(--dsw-alias-label-tertiary, #6b7280); font-weight: 700; font-size: 13px; }
+  .step { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0; }
+  .step-num { flex: none; width: 20px; height: 20px; border-radius: 50%; background: #3fb950;
+              color: #0b0e14; font-weight: 700; font-size: 11px; display: flex;
+              align-items: center; justify-content: center; margin-top: 2px; }
+  code { background: var(--dsw-alias-fill-l1, rgba(255,255,255,.06));
+         border: 1px solid var(--dsw-alias-border-l1, #262b36); border-radius: 6px;
+         padding: 1px 6px; font-family: Consolas, monospace; font-size: 11.5px; }
+  pre { background: #0d1117; border: 1px solid var(--dsw-alias-border-l1, #262b36);
+        border-radius: 8px; padding: 8px 10px; font-family: Consolas, monospace;
+        font-size: 11.5px; overflow-x: auto; color: #c9d1d9; }
+  .check-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .check-row input { accent-color: #3fb950; flex: none; }
+  .check-row.done .dshell-listItemTitle { text-decoration: line-through; color: var(--dsw-alias-label-tertiary, #6b7280); }
+  .tab-panel.hidden { display: none !important; }
+  .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  @media (max-width: 700px) { .guide-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="dshell">
+
+  <!-- 标题区 -->
+  <h1 class="dshell-title">远程驱动板串口调试工具 · 项目看板</h1>
+  <p class="dshell-sub">「远程串口调试助手」项目 · 依据 remote_driver_board_debugger_plan.md（实施计划 v5）落地 ·
+     单文件 tkinter 双 Tab 工具，PyInstaller 目录模式打包，实验室电脑免装 Python 运行</p>
+  <div>
+    <span class="dshell-badge dshell-badgeDone">计划已实施</span>
+    <span class="dshell-badge dshell-badgeWait">待实测验证</span>
+    <span class="dshell-badge">3 项交付文件</span>
+  </div>
+
+  <!-- 标签页 -->
+  <div class="dshell-tabs">
+    <button class="dshell-tab dshell-tabOn" data-tab="overview">概览</button>
+    <button class="dshell-tab" data-tab="guide">使用指南</button>
+    <button class="dshell-tab" data-tab="checklist">交付清单</button>
+  </div>
+
+  <!-- ============ 概览 ============ -->
+  <section id="tab-overview" class="tab-panel">
+    <div class="dshell-grid">
+      <div class="dshell-stat">
+        <div class="dshell-statLabel">交付文件</div>
+        <div class="dshell-statValue">3</div>
+        <div class="dshell-statDelta">.py + .bat + config.json</div>
+      </div>
+      <div class="dshell-stat">
+        <div class="dshell-statLabel">实施计划版本</div>
+        <div class="dshell-statValue">v5</div>
+        <div class="dshell-statDelta">已完整落地</div>
+      </div>
+      <div class="dshell-stat">
+        <div class="dshell-statLabel">实测验证项</div>
+        <div class="dshell-statValue">14</div>
+        <div class="dshell-statDelta">待真机验证</div>
+      </div>
+    </div>
+
+    <div class="dshell-card">
+      <h2 class="dshell-sub" style="margin:0 0 8px">通信链路</h2>
+      <div class="flow">
+        <div class="flow-box"><b>本地电脑</b><span>客户端 Tab：虚拟串口对管理 + 连远程 TCP + 调试旁观/注入</span></div>
+        <div class="flow-arrow">⇄</div>
+        <div class="flow-box"><b>com0com 虚拟串口对</b><span>COM3（工具打开）⇄ COM4（其他代码用 pyserial 打开）</span></div>
+        <div class="flow-arrow">⇄</div>
+        <div class="flow-box"><b>本地 ↔ 实验室</b><span>TCP 0.0.0.0:8888 透明双向转发</span></div>
+        <div class="flow-arrow">⇄</div>
+        <div class="flow-box"><b>实验室电脑</b><span>服务端 Tab：物理串口 COM1 @ 115200/8/N/1</span></div>
+        <div class="flow-arrow">⇄</div>
+        <div class="flow-box"><b>驱动板</b><span>物理串口直连</span></div>
+      </div>
+    </div>
+
+    <div class="dshell-card">
+      <h2 class="dshell-sub" style="margin:0 0 8px">核心能力</h2>
+      <div class="dshell-kv">
+        <div class="dshell-kvRow"><span class="dshell-kvKey">虚拟串口对管理</span><span class="dshell-kvValue">界面内一键 列出 / 创建 / 删除（ShellExecuteW 提权调 setupc.exe，免敲命令行）</span></div>
+        <div class="dshell-kvRow"><span class="dshell-kvKey">透明双向转发</span><span class="dshell-kvValue">TCP ↔ 串口，串口保持打开直到「停止服务」，客户端断开自动继续监听</span></div>
+        <div class="dshell-kvRow"><span class="dshell-kvKey">调试注入</span><span class="dshell-kvValue">ASCII / HEX 两种模式，默认「注入到TCP」不污染 COM3，可选「注入到串口」</span></div>
+        <div class="dshell-kvRow"><span class="dshell-kvKey">旁观接收区</span><span class="dshell-kvValue">ASCII / HEX / HEX+ASCII，时间戳 + 方向标记（串口→ / TCP→），可保存日志</span></div>
+        <div class="dshell-kvRow"><span class="dshell-kvKey">定时发送</span><span class="dshell-kvValue">间隔可配（ms），可循环；线程安全，UI 不卡死</span></div>
+        <div class="dshell-kvRow"><span class="dshell-kvKey">配置持久化</span><span class="dshell-kvValue">com0com 路径 / 上次 IP 端口 / 串口参数存入 config.json，重启自动填充</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 使用指南 ============ -->
+  <section id="tab-guide" class="tab-panel hidden">
+    <div class="guide-grid">
+      <div class="dshell-card">
+        <h2 class="dshell-sub" style="margin:0 0 8px">客户端（本地电脑）</h2>
+        <div class="step"><span class="step-num">1</span><span>运行 <code>remote_serial_tool.exe</code>（或 <code>python remote_serial_tool.py</code>），切到「客户端」Tab。</span></div>
+        <div class="step"><span class="step-num">2</span><span>填 com0com 路径（如 <code>C:\com0com\setupc.exe</code>）→ 点「保存」。</span></div>
+        <div class="step"><span class="step-num">3</span><span>点「列出对」查看已有虚拟串口对；「创建对...」填 COM3/COM4 → 确认 UAC 后自动出现；「删除选中」可删。</span></div>
+        <div class="step"><span class="step-num">4</span><span>填远程 IP / 端口，选本地虚拟串口（工具打开的一端，如 COM3）→ 「连接」。</span></div>
+        <div class="step"><span class="step-num">5</span><span>调试框输入命令（默认「注入到TCP」，如 <code>*IDN?\n</code>）→ 「发送」；勾「注入到串口」则其他代码也能看到。</span></div>
+      </div>
+      <div class="dshell-card">
+        <h2 class="dshell-sub" style="margin:0 0 8px">服务端（实验室电脑）</h2>
+        <div class="step"><span class="step-num">1</span><span>拷贝整个 <code>dist\remote_serial_tool\</code> 目录到实验室电脑（免装 Python），双击 exe。</span></div>
+        <div class="step"><span class="step-num">2</span><span>切「服务端」Tab，选物理串口（COM1）+ 115200/8/N/1，读取超时 0.1s。</span></div>
+        <div class="step"><span class="step-num">3</span><span>点「启动服务」→ 状态 ●运行中；物理串口被占用会弹窗报错。</span></div>
+        <div class="step"><span class="step-num">4</span><span>客户端连入后日志显示「客户端已连接」，断开后继续监听。</span></div>
+      </div>
+      <div class="dshell-card">
+        <h2 class="dshell-sub" style="margin:0 0 8px">其他代码透明接入（不改 TCP）</h2>
+        <pre>import serial
+s = serial.Serial("COM4", 115200, timeout=1)
+s.write(b"*IDN?\n")
+print(s.read(100))</pre>
+        <p class="dshell-muted" style="margin:8px 0 0">COM4 是虚拟串口对的另一端，数据经工具客户端透明转发到远程，接收区同步旁观（带方向标记）。</p>
+      </div>
+      <div class="dshell-card">
+        <h2 class="dshell-sub" style="margin:0 0 8px">打包 / 依赖</h2>
+        <div class="step"><span class="step-num">1</span><span>打包机执行 <code>build_exe.bat</code>（PyInstaller 目录模式）→ 生成 <code>dist\remote_serial_tool\</code>。</span></div>
+        <div class="step"><span class="step-num">2</span><span>开发运行依赖：<code>pip install pyserial</code>。</span></div>
+        <div class="step"><span class="step-num">3</span><span>本工具仅调用 com0com 的 setupc.exe，需预先安装 com0com 驱动；<code>install/remove</code> 经 UAC 提权。</span></div>
+        <div class="step"><span class="step-num">4</span><span>旧 CLI 脚本 <code>serial_bridge_local/remote.py</code> 保留不动，作为备份；8888 端口需防火墙放行。</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 交付清单 ============ -->
+  <section id="tab-checklist" class="tab-panel hidden">
+    <div class="dshell-card">
+      <h2 class="dshell-sub" style="margin:0 0 8px">实测验证进度（勾选即自动保存到本机）</h2>
+      <div class="dshell-progress" style="margin-bottom:6px"><div class="dshell-progressBar" id="progress-bar" style="width:0%"></div></div>
+      <p class="dshell-muted" id="progress-text" style="margin:0 0 10px">0 / 14 项已验证</p>
+      <div class="dshell-list" id="check-list"><!-- JS 填充 --></div>
+    </div>
+    <div class="dshell-card">
+      <h2 class="dshell-sub" style="margin:0 0 8px">交付文件（D:\ai\虚拟串口工具）</h2>
+      <table class="dshell-table">
+        <thead><tr><th>文件</th><th>说明</th><th>状态</th></tr></thead>
+        <tbody>
+          <tr><td><code>remote_serial_tool.py</code></td><td>双 Tab GUI + com0com 管理（客户端/服务端）</td><td><span class="dshell-badge dshell-badgeDone">已完成</span></td></tr>
+          <tr><td><code>build_exe.bat</code></td><td>PyInstaller --onedir 目录模式打包脚本</td><td><span class="dshell-badge dshell-badgeDone">已完成</span></td></tr>
+          <tr><td><code>config.json</code></td><td>运行时自动生成：com0com 路径 / 上次 IP 端口 / 串口参数</td><td><span class="dshell-badge">自动生成</span></td></tr>
+          <tr><td><code>remote_driver_board_debugger_plan.md</code></td><td>实施计划 v5（本次落地依据）</td><td><span class="dshell-badge dshell-badgeDone">已落地</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function () {
+  // ---- 标签页切换 ----
+  var tabs = document.querySelectorAll('.dshell-tab');
+  var panels = {
+    overview: document.getElementById('tab-overview'),
+    guide: document.getElementById('tab-guide'),
+    checklist: document.getElementById('tab-checklist')
+  };
+  tabs.forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      tabs.forEach(function (t) { t.classList.remove('dshell-tabOn'); });
+      tab.classList.add('dshell-tabOn');
+      Object.keys(panels).forEach(function (k) {
+        panels[k].classList.toggle('hidden', k !== tab.dataset.tab);
+      });
+    });
+  });
+
+  // ---- 实测清单（localStorage 持久化，失败则仅会话内有效） ----
+  var ITEMS = [
+    "build_exe.bat 打包成功，双击 exe 双 Tab 切换正常",
+    "客户端填 com0com 路径并「保存」（写入 config.json）",
+    "「列出对」显示已有虚拟串口对",
+    "「创建对」COM3↔COM4 经 UAC 后出现在列表",
+    "「删除选中」经 UAC 后从列表消失",
+    "重启工具后 com0com 路径自动填充",
+    "服务端选物理串口 + 115200/8/N/1，「启动服务」状态 ●运行中",
+    "客户端连入，服务端日志显示「客户端已连接」",
+    "客户端「连接」后状态 ●已连接",
+    "调试框输入 *IDN?\\n（默认注入TCP）→ 接收区显示驱动板返回（TCP→）",
+    "HEX 模式发送 AA 55 01 02 正常解析",
+    "定时发送 1000ms 周期生效",
+    "其他代码 serial.Serial(\"COM4\") 可读写，接收区同步旁观（串口→/TCP→）",
+    "旧 CLI 脚本 serial_bridge_local/remote.py 回归不受影响"
+  ];
+  var store = null;
+  try { store = window.localStorage; } catch (e) { store = null; }
+  var listEl = document.getElementById('check-list');
+  var barEl = document.getElementById('progress-bar');
+  var textEl = document.getElementById('progress-text');
+
+  function render() {
+    listEl.innerHTML = '';
+    ITEMS.forEach(function (text, i) {
+      var key = 'rst-check-' + i;
+      var done = store ? (store.getItem(key) === '1') : false;
+      var row = document.createElement('div');
+      row.className = 'dshell-listItem check-row' + (done ? ' done' : '');
+      row.innerHTML =
+        '<input type="checkbox" ' + (done ? 'checked' : '') + ' id="c' + i + '"/>' +
+        '<span class="dshell-listItemTitle">' + text + '</span>' +
+        '<span class="dshell-listItemMeta">' + (done ? '已验证' : '待验证') + '</span>';
+      row.querySelector('input').addEventListener('change', function (ev) {
+        var on = ev.target.checked;
+        if (store) store.setItem(key, on ? '1' : '0');
+        row.classList.toggle('done', on);
+        row.querySelector('.dshell-listItemMeta').textContent = on ? '已验证' : '待验证';
+        updateProgress();
+      });
+      listEl.appendChild(row);
+    });
+    updateProgress();
+  }
+  function updateProgress() {
+    var total = ITEMS.length;
+    var done = listEl.querySelectorAll('input:checked').length;
+    var pct = Math.round(done / total * 100);
+    barEl.style.width = pct + '%';
+    textEl.textContent = done + ' / ' + total + ' 项已验证（' + pct + '%）';
+  }
+  render();
+})();
+</script>
+</body>
+</html>
