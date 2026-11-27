@@ -124,15 +124,33 @@ def test_secure_boot_banner_is_shown_for_com0com(app):
     tab.deleteLater()
 
 
-def test_failed_list_renders_an_empty_list_instead_of_raising(app):
+def test_failed_list_marks_the_list_as_unreadable_instead_of_empty(app):
+    """读不到端口对 ≠ 没有端口对。
+
+    空列表会让「明明建过的端口对消失」看起来像工具坏了。失败时列表里要
+    有一行明确说明读不到，而且这一行不可选中（选它没有意义）。
+    """
     class BrokenList(FailingBackend):
         def list_ports(self) -> list[VirtualPort]:
             raise DriverError("setupc list 失败", exit_code=2, output="拒绝访问。")
 
     tab = ClientTab(Config(), backend=BrokenList())
 
-    assert tab.port_list.count() == 0
+    assert tab.port_list.count() == 1
+    assert "无法读取" in tab.port_list.item(0).text()
     assert tab.delete_button.isEnabled() is False
+    tab.deleteLater()
+
+
+def test_a_genuinely_empty_list_shows_nothing(app):
+    """确实没有端口对时不该出现「无法读取」那行。"""
+    class EmptyList(FailingBackend):
+        def list_ports(self) -> list[VirtualPort]:
+            return []
+
+    tab = ClientTab(Config(), backend=EmptyList())
+
+    assert tab.port_list.count() == 0
     tab.deleteLater()
 
 

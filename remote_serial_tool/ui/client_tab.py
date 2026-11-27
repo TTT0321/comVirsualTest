@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from remote_serial_tool.admin import is_admin, relaunch_elevated
 from remote_serial_tool.config import Config
 from remote_serial_tool.core.client_service import ClientService
 from remote_serial_tool.core.logfile import default_log_name, write_log
@@ -129,6 +130,9 @@ class ClientTab(QWidget):
         self.config = config
         self._backend = backend
         self._ports: list[VirtualPort] = []
+        # 上次列举失败的原因。空串表示列举成功——用来区分「没有端口对」
+        # 与「读不到端口对」，这两者在界面上不能长得一样。
+        self._list_error: str = ""
         # 每个后端各自记住自己的路径，切走再切回来不会丢，也不会串台
         self._paths: dict[str, str] = {}
         # 本机已安装的后端（spec 用户故事 8）。显式注入后端时不探测——
@@ -179,6 +183,14 @@ class ClientTab(QWidget):
             " border: 1px solid #8a6d00; border-radius: 4px; padding: 8px; }"
         )
         layout.addWidget(self.warning_banner)
+
+        # 未提权时给一个自助出口。rspcli.exe 的 manifest 写死了
+        # requireAdministrator，连 -list 都要管理员，所以没权限时整块
+        # 虚拟串口功能都用不了——只警告不给办法等于让用户自己猜。
+        self.relaunch_button = QPushButton("以管理员身份重启", group)
+        self.relaunch_button.clicked.connect(self._on_relaunch_elevated)
+        self.relaunch_button.setVisible(False)
+        layout.addWidget(self.relaunch_button)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("驱动后端:", group))
@@ -446,6 +458,21 @@ class ClientTab(QWidget):
             safe = False
         self.warning_banner.setText(SECURE_BOOT_WARNING.format(backend=name))
         self.warning_banner.setVisible(not safe)
+        # 没管理员权限时虚拟串口功能整块不可用（rspcli 的 manifest 写死了
+        # requireAdministrator），这时才给「重启提权」这个出口
+        self.relaunch_button.setVisible(not is_admin())
+
+    def _on_relaunch_elevated(self) -> None:
+        """以管理员身份重启自己，成功后关掉当前窗口。"""
+        if not relaunch_elevated():
+            self._show_error(
+                "无法提权重启",
+                "提权请求被拒绝或系统未允许。请关闭本窗口，右键程序选择"
+                "「以管理员身份运行」。",
+            )
+            return
+        window = self.window()
+        window.close()
 
     # ---- 动作 ----
 
@@ -487,19 +514,21 @@ class ClientTab(QWidget):
     def refresh_ports(self) -> None:
         """重新列举端口对。列举失败不弹窗——它每次构造都会跑一次。
 
-        但失败要写进状态栏：HHD 未提权时列举必然失败，静默显示空列表
-        会被读成「本机没有端口对」，用户就会去点创建，然后拿到一个
-        更难懂的错。
+        失败时列表里放一行说明而不是留空：空列表的意思是「本机确实没有
+        端口对」，读取失败的意思是「我不知道有没有」。这两者长得一样的话，
+        用户看到自己明明建过的端口对消失，只会以为工具坏了。
 
         刷新只读，运行中也能点。运行中把正在占用的那一端从下拉框里刷掉
         会让状态行显示不出来，所以这里把它补回候选。
         """
         self._update_warning_banner()
+        self._list_error = ""
         try:
             self._ports = self.backend.list_ports()
         except (DriverError, ValueError) as exc:
             self._ports = []
-            self.status_label.setText(str(exc))
+            self._list_error = str(exc)
+            self.status_label.setText(self._list_error)
         else:
             self.status_label.clear()
         self._render_ports()
@@ -510,6 +539,10 @@ class ClientTab(QWidget):
         for port in self._ports:
             item = QListWidgetItem(port_label(port), self.port_list)
             item.setData(Qt.ItemDataRole.UserRole, port)
+        if not self._ports and self._list_error:
+            # 读取失败：明确写「读不到」，不伪装成「没有端口」
+            item = QListWidgetItem("⚠ 无法读取端口列表，原因见下方", self.port_list)
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
         # 删除会改系统状态，运行中一律灰掉；不看有没有端口
         self.delete_button.setEnabled(not self.is_running and bool(self._ports))
 

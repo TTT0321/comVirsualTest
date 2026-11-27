@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
-from typing import Callable
+from typing import Callable, Sequence
 
 # 管理员组在 access token 里的 SID
 _ADMIN_SID = "S-1-5-32-544"
@@ -57,3 +57,75 @@ def admin_warning(is_admin_predicate: Callable[[], bool] | None = None) -> str:
     if predicate():
         return ""
     return WARNING_MESSAGE
+
+
+def relaunch_command(argv: Sequence[str] | None = None) -> list[str]:
+    """重新以管理员身份启动本程序的命令行。
+
+    打包后的 exe 直接重启自己；从源码跑时 `sys.executable` 是 python，
+    得把 `-m remote_serial_tool` 和原有参数一起带上，否则重启出来的是
+    一个空解释器。
+
+    `argv` 是注入点，默认取 `sys.argv`。
+    """
+    arguments = list(sys.argv if argv is None else argv)
+    executable = sys.executable
+
+    if getattr(sys, "frozen", False):
+        # PyInstaller 打包：argv[0] 就是 exe，参数原样带上
+        return [executable, *arguments[1:]]
+
+    # 源码运行：python 的 argv[0] 是脚本路径或 -m 的名字，改用模块方式启动
+    return [executable, "-m", "remote_serial_tool", *arguments[1:]]
+
+
+def relaunch_elevated(argv: Sequence[str] | None = None) -> bool:
+    """以管理员身份重启本程序。成功发起返回 True。
+
+    用 ShellExecuteEx(runas) 而不是 subprocess：只有前者能触发 UAC 提权。
+    调用方负责在成功后退出当前实例，否则会同时留着两个窗口。
+    """
+    if sys.platform != "win32":
+        return False
+
+    import ctypes
+    import os
+    from ctypes import wintypes
+
+    command = relaunch_command(argv)
+    executable = command[0]
+    parameters = " ".join(f'"{arg}"' if " " in arg else arg for arg in command[1:])
+
+    class _SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("fMask", ctypes.c_ulong),
+            ("hwnd", wintypes.HWND),
+            ("lpVerb", wintypes.LPCWSTR),
+            ("lpFile", wintypes.LPCWSTR),
+            ("lpParameters", wintypes.LPCWSTR),
+            ("lpDirectory", wintypes.LPCWSTR),
+            ("nShow", ctypes.c_int),
+            ("hInstApp", wintypes.HINSTANCE),
+            ("lpIDList", ctypes.c_void_p),
+            ("lpClass", wintypes.LPCWSTR),
+            ("hkeyClass", wintypes.HKEY),
+            ("dwHotKey", wintypes.DWORD),
+            ("hIcon", wintypes.HANDLE),
+            ("hProcess", wintypes.HANDLE),
+        ]
+
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040
+    sei = _SHELLEXECUTEINFOW()
+    sei.cbSize = ctypes.sizeof(_SHELLEXECUTEINFOW)
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS
+    sei.lpVerb = "runas"
+    sei.lpFile = executable
+    sei.lpParameters = parameters
+    sei.lpDirectory = os.path.dirname(executable) or None
+    sei.nShow = 1  # SW_SHOWNORMAL：这是 GUI 程序，正常显示
+
+    try:
+        return bool(ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei)))
+    except (AttributeError, OSError):
+        return False

@@ -66,3 +66,30 @@ def test_the_entry_point_is_silent_when_elevated(monkeypatch, capsys):
 
     assert started, "已提权时也要启动"
     assert capsys.readouterr().err == ""
+
+
+# ---- 提权重启的命令行 ----
+
+
+def test_relaunch_uses_the_module_form_when_running_from_source(monkeypatch):
+    """源码运行时 sys.executable 是 python，直接重启会得到一个空解释器。
+
+    必须带上 `-m remote_serial_tool`，否则重启出来的窗口里没有程序。
+    """
+    monkeypatch.setattr(admin.sys, "frozen", False, raising=False)
+    monkeypatch.setattr(admin.sys, "executable", r"C:\Python\python.exe")
+
+    command = admin.relaunch_command(["main.py", "--flag"])
+
+    assert command == [r"C:\Python\python.exe", "-m", "remote_serial_tool", "--flag"]
+
+
+def test_relaunch_uses_the_exe_directly_when_frozen(monkeypatch):
+    """打包后 argv[0] 就是 exe，重启自己即可，不需要 -m。"""
+    monkeypatch.setattr(admin.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(admin.sys, "executable", r"C:\App\tool.exe")
+
+    command = admin.relaunch_command([r"C:\App\tool.exe"])
+
+    assert command == [r"C:\App\tool.exe"]
+    assert "-m" not in command
