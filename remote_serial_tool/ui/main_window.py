@@ -1,0 +1,35 @@
+"""主窗口：QTabWidget，两个 Tab —— 服务端 / 客户端。
+
+本票只立骨架，两个 Tab 的内容随后续票填充。
+"""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import QMainWindow, QTabWidget
+
+from remote_serial_tool.config import Config
+from remote_serial_tool.ui.client_tab import ClientTab
+from remote_serial_tool.ui.server_tab import ServerTab
+
+
+class MainWindow(QMainWindow):
+    """工具的顶层窗口。关闭时保存配置，保证重启后参数保留。"""
+
+    def __init__(self, config: Config | None = None, parent=None) -> None:
+        super().__init__(parent)
+        self.config = config if config is not None else Config()
+        self.setWindowTitle("远程串口调试工具")
+        self.resize(1000, 720)
+
+        self.tabs = QTabWidget(self)
+        self.server_tab = ServerTab(self.config, self)
+        self.client_tab = ClientTab(self.config, self)
+        self.tabs.addTab(self.server_tab, "服务端")
+        self.tabs.addTab(self.client_tab, "客户端")
+        self.setCentralWidget(self.tabs)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名约定
+        try:
+            self.config.save()
+        finally:
+            super().closeEvent(event)
