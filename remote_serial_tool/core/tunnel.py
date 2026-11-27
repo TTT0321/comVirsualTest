@@ -48,6 +48,14 @@ StateCallback = Callable[[TunnelState, TunnelState], None]
 Scheduler = Callable[[float, Callable[[], None]], object]
 
 
+class TunnelWriteError(Exception):
+    """此刻无法向 B 侧写入。消息面向用户，直接显示在状态行上。
+
+    三种情形：隧道没启动、没有 B 侧可用（连接中/重连中）、写出去失败。
+    它们对用户的含义相同——这一次注入没有送到远程端。
+    """
+
+
 def _default_scheduler(delay: float, callback: Callable[[], None]) -> threading.Timer:
     """真实时钟下的调度器：一个守护定时器。测试里换成手动调度器。"""
     timer = threading.Timer(delay, callback)
@@ -109,6 +117,37 @@ class Tunnel:
 
     def stats(self) -> TunnelStats:
         return self._stats.snapshot()
+
+    # ---- 注入 ----
+
+    def write_to_b(self, data: bytes) -> int:
+        """直接向 B 侧写入字节，返回写入的字节数。
+
+        这是注入到「隧道」的落点：字节走 TCP 出去，不经过虚拟串口，因此
+        第三方程序看不到它们。隧道自己不会把这段字节当作中继流量——注入
+        不是旁观的对象，计数与 on_traffic 都不动。
+
+        没有 B 侧可用时抛 TunnelWriteError 而不是静默丢弃：用户按下「发送」
+        却什么也没发生，比看到一句「正在重连」难查得多。
+        """
+        if not data:
+            return 0
+        with self._lock:
+            b = self._b
+            stopping = self._stopping.is_set()
+            state = self._state
+        if stopping or state is TunnelState.IDLE:
+            raise TunnelWriteError("隧道未启动，无法注入。请先连接远程端。")
+        if b is None:
+            raise TunnelWriteError(
+                "TCP 侧当前没有连接（正在重连），无法注入到隧道。"
+            )
+        try:
+            b.write(data)
+        except Exception as exc:
+            logger.debug("注入到 B 侧失败：%s", exc)
+            raise TunnelWriteError(f"写入远程端失败：{exc}") from exc
+        return len(data)
 
     def _set_state(self, new: TunnelState) -> None:
         with self._lock:

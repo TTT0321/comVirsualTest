@@ -1,17 +1,19 @@
-"""客户端 Tab（本地电脑）：管理虚拟串口对，连接远程 TCP，旁观流量。
+"""客户端 Tab（本地电脑）：管理虚拟串口对，连接远程 TCP，旁观流量，注入命令。
 
 票 4 建了虚拟串口管理（选择驱动后端、创建/删除端口对、原样展示驱动报错），
-本票在它上面加「远程连接」与「流量」两块：
+票 6 在它上面加了「远程连接」与「流量」，本票加「注入」：
 
 - 端口下拉框只列已创建的虚拟端口，并标出对端——用户要知道该把哪个 COM 名
   交给第三方程序；
 - 工具占用选中的那一端，把 TCP 与它双向中继；
 - 状态行显示 空闲/连接中/运行中/重连中、远程地址与双向字节计数；
-- 流量区复用 LogView，带时间戳与方向标记。
+- 流量区复用 LogView，带时间戳与方向标记；
+- 注入区可以往隧道（TCP 侧，第三方程序看不到）或虚拟串口（第三方程序
+  会读到）写字节，支持 ASCII/HEX 与定时重复。
 
 线程边界：worker 线程绝不碰 widget。ClientService 的回调可能来自连接线程
 或隧道中继线程，因此一律先转成 Qt 信号（AutoConnection 跨线程时自动变
-QueuedConnection），槽函数再动界面。
+QueuedConnection），槽函数再动界面。注入的 RX 计数走的就是这条路。
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ from remote_serial_tool.ui.client_status import (
     occupy_choices,
     status_line,
 )
+from remote_serial_tool.ui.inject_panel import InjectPanel
 from remote_serial_tool.ui.log_view import LogView
 
 logger = logging.getLogger(__name__)
@@ -103,6 +106,7 @@ class ClientTab(QWidget):
         *,
         backend: VirtualPortBackend | None = None,
         service_factory=None,
+        inject_timer_factory=None,
     ) -> None:
         super().__init__(parent)
         self.config = config
@@ -113,6 +117,8 @@ class ClientTab(QWidget):
         self._occupy_choices: list[OccupyChoice] = []
         self._service_factory = service_factory or self._default_service_factory
         self._service: ClientService | None = None
+        # 注入面板的定时器接缝：测试可换成手动驱动的替身，避免真的等秒数
+        self._inject_timer_factory = inject_timer_factory
 
         self._signals = _ClientSignals(self)
         self._signals.traffic.connect(self._on_traffic)
@@ -123,10 +129,12 @@ class ClientTab(QWidget):
         layout.addWidget(self._build_driver_group())
         layout.addWidget(self._build_port_group(), 1)
         layout.addWidget(self._build_remote_group())
+        layout.addWidget(self._build_inject_group())
         layout.addWidget(self._build_traffic_group(), 2)
 
         self.refresh_ports()
         self._update_status(TunnelState.IDLE)
+        self._set_inject_enabled(False)
 
         self._status_timer = QTimer(self)
         self._status_timer.setInterval(STATUS_INTERVAL_MS)
@@ -258,6 +266,16 @@ class ClientTab(QWidget):
         )
         outer.addWidget(self.tunnel_status_label)
         return group
+
+    def _build_inject_group(self) -> QWidget:
+        """注入面板。服务提供者是个 lambda：连接与断开由本类管，
+        面板在真正发送时才去取当前服务，不会持有一个过期的引用。"""
+        self.inject_panel = InjectPanel(
+            self,
+            service_provider=lambda: self._service,
+            timer_factory=self._inject_timer_factory,
+        )
+        return self.inject_panel
 
     def _build_traffic_group(self) -> QWidget:
         group = QGroupBox("流量", self)
@@ -561,11 +579,19 @@ class ClientTab(QWidget):
             widget.setEnabled(not running)
         # 端口列表的删除按钮跟着选择走，运行时一律灰掉
         self.delete_button.setEnabled(not running and bool(self._ports))
+        # 注入必须先连着才发得出去；断开时把定时任务也停掉
+        self._set_inject_enabled(running)
+
+    def _set_inject_enabled(self, connected: bool) -> None:
+        self.inject_panel.set_enabled_for_connection(connected)
 
     # ---- 来自 worker 线程的信号槽 ----
 
     def _on_traffic(self, direction: Direction, timestamp: float, data: bytes) -> None:
         self.log_view.append_line(direction, format_traffic_line(direction, timestamp, data))
+        # 注入的 RX 计数来自同一条旁观流：回应是连续字节流，按方向归到
+        # 对应目标的格子里（见 injection.reply_direction）。
+        self.inject_panel.record_traffic(direction, data)
 
     def _on_state(self, old: TunnelState, new: TunnelState) -> None:
         self._update_status(new)
@@ -647,5 +673,6 @@ class ClientTab(QWidget):
     def shutdown(self) -> None:
         """窗口关闭时调用：断开连接、停掉定时器与日志刷新，不留孤儿线程。"""
         self._status_timer.stop()
+        self.inject_panel.shutdown()
         self.disconnect_remote()
         self.log_view.flush()

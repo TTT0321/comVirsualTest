@@ -24,6 +24,7 @@ import logging
 import threading
 from collections.abc import Callable
 
+from remote_serial_tool.core.injection import InjectionError, InjectionTarget
 from remote_serial_tool.core.observer import TrafficCallback
 from remote_serial_tool.core.serial_ports import (
     SerialSettings,
@@ -32,12 +33,27 @@ from remote_serial_tool.core.serial_ports import (
 from remote_serial_tool.core.serial_transport import SerialTransport
 from remote_serial_tool.core.stats import TunnelStats
 from remote_serial_tool.core.tcp_client import TcpClient
-from remote_serial_tool.core.tunnel import Scheduler, Tunnel, TunnelState
+from remote_serial_tool.core.tunnel import (
+    Scheduler,
+    Tunnel,
+    TunnelState,
+    TunnelWriteError,
+)
 
 logger = logging.getLogger(__name__)
 
 # 状态回调：(旧状态, 新状态)
 StateCallback = Callable[[TunnelState, TunnelState], None]
+
+
+def _coerce_target(target: InjectionTarget | str) -> InjectionTarget:
+    """接受枚举或它的 value。界面下拉框存的是字符串，不该逼它导入枚举。"""
+    if isinstance(target, InjectionTarget):
+        return target
+    try:
+        return InjectionTarget(target)
+    except ValueError as exc:
+        raise InjectionError(f"未知的注入目标：{target!r}") from exc
 
 
 class ClientService:
@@ -149,6 +165,46 @@ class ClientService:
         with self._lock:
             tunnel = self._tunnel
         return tunnel.stats() if tunnel is not None else TunnelStats()
+
+    # ---- 注入 ----
+
+    def inject(self, target: InjectionTarget | str, data: bytes) -> int:
+        """向指定的一侧写入字节，返回写入的字节数。
+
+        这是注入功能的唯一接缝。两种目标走**不同的路**，绝不合并：
+
+        - TUNNEL → 交给隧道写 B 侧（TCP）。第三方程序看不到这些字节。
+        - SERIAL → 直接写工具占用的那一端虚拟串口（A 侧）。对端由第三方
+          程序持有，因此它会读到这些字节，如同自己发出的一样。
+
+        传显式目标而不是把两条传输暴露出去：调用方（界面）只需要知道
+        「发给谁」，不必也不该知道传输对象长什么样。
+
+        失败一律抛 InjectionError，消息面向用户。空字节是合法的空操作。
+        """
+        if not data:
+            return 0
+        resolved = _coerce_target(target)
+        with self._lock:
+            tunnel = self._tunnel
+            serial = self._serial
+        if tunnel is None:
+            raise InjectionError("尚未连接，无法注入。请先连接远程端。")
+
+        if resolved is InjectionTarget.TUNNEL:
+            try:
+                return tunnel.write_to_b(data)
+            except TunnelWriteError as exc:
+                raise InjectionError(str(exc)) from exc
+
+        if serial is None:
+            raise InjectionError("虚拟串口未打开，无法注入。")
+        try:
+            serial.write(data)
+        except Exception as exc:
+            logger.debug("注入到虚拟串口失败：%s", exc)
+            raise InjectionError(f"写入虚拟串口失败：{exc}") from exc
+        return len(data)
 
     # ---- 内部 ----
 
