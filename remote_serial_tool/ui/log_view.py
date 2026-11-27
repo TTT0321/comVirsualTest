@@ -157,8 +157,12 @@ class LogView(QPlainTextEdit):
         self.clear()
 
     def set_max_lines(self, max_lines: int) -> None:
+        """改变行数上限。已排队但未显示的行按新上限重新截断，不静默丢失。"""
+        pending = self._buffer.take_batch()
         self._buffer = LogBuffer(max_lines)
         self.setMaximumBlockCount(max_lines)
+        for segment in pending:
+            self._buffer.append(segment.direction, segment.text)
 
     def _is_pinned_to_bottom(self) -> bool:
         bar = self.verticalScrollBar()
