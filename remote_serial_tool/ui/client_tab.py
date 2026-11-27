@@ -491,6 +491,9 @@ class ClientTab(QWidget):
         但失败要写进状态栏：HHD 未提权时列举必然失败，静默显示空列表
         会被读成「本机没有端口对」，用户就会去点创建，然后拿到一个
         更难懂的错。
+
+        刷新只读，运行中也能点。运行中把正在占用的那一端从下拉框里刷掉
+        会让状态行显示不出来，所以这里把它补回候选。
         """
         self._update_warning_banner()
         try:
@@ -508,22 +511,41 @@ class ClientTab(QWidget):
         for port in self._ports:
             item = QListWidgetItem(port_label(port), self.port_list)
             item.setData(Qt.ItemDataRole.UserRole, port)
-        self.delete_button.setEnabled(bool(self._ports))
+        # 删除会改系统状态，运行中一律灰掉；不看有没有端口
+        self.delete_button.setEnabled(not self.is_running and bool(self._ports))
 
     def _render_occupy_choices(self) -> None:
-        """把端口对展开成「可以占用的一端」，尽量保留当前选择。"""
+        """把端口对展开成「可以占用的一端」，尽量保留当前选择。
+
+        运行中把正在占用的那一端补回候选：刷新不该让用户看到自己正在用的
+        端口从下拉框里消失。
+        """
         previous = self.selected_occupy_port()
         self._occupy_choices = occupy_choices(self._ports)
+
+        active = self._active_occupy_port()
+        if active and not any(choice.port == active for choice in self._occupy_choices):
+            # peer 留空，标签就只显示端口名本身，不拼出「（对端 使用中）」
+            self._occupy_choices.insert(0, OccupyChoice(port=active, peer=""))
+
         self.occupy_combo.clear()
         for choice in self._occupy_choices:
             self.occupy_combo.addItem(choice.label, choice.port)
 
-        wanted = choose_occupancy(self._occupy_choices, previous)
+        wanted = choose_occupancy(self._occupy_choices, active or previous)
         index = self.occupy_combo.findData(wanted) if wanted else -1
         if index >= 0:
             self.occupy_combo.setCurrentIndex(index)
         # 没有虚拟串口对就没法占用——连接按钮必须灰掉，否则点了只会报错
         self.connect_button.setEnabled(bool(self._occupy_choices) and not self.is_running)
+
+    def _active_occupy_port(self) -> str:
+        """服务正在占用的那一端；没在运行时返回空串。"""
+        service = self._service
+        if service is None:
+            return ""
+        settings = getattr(service, "settings", None)
+        return str(getattr(settings, "device", "") or "")
 
     def selected_occupy_port(self) -> str:
         data = self.occupy_combo.currentData()
@@ -536,7 +558,7 @@ class ClientTab(QWidget):
         return item.data(Qt.ItemDataRole.UserRole)
 
     def _on_selection_changed(self, row: int) -> None:
-        self.delete_button.setEnabled(row >= 0)
+        self.delete_button.setEnabled(row >= 0 and not self.is_running)
 
     def _on_create(self) -> None:
         number = self.com_number_spin.value() or None
@@ -650,17 +672,17 @@ class ClientTab(QWidget):
     def _set_running_ui(self, running: bool) -> None:
         self.connect_button.setEnabled(not running and bool(self._occupy_choices))
         self.disconnect_button.setEnabled(running)
+        # 刷新与「检测」始终可用：它们只读地探测驱动状态，运行中也可能想
+        # 看看驱动有没有变化。真正会动系统的是创建/删除，那两个才该禁。
         for widget in (
             self.host_edit,
             self.remote_port_edit,
             self.occupy_combo,
             self.port_list,
             self.create_button,
-            self.refresh_button,
             self.backend_combo,
             self.path_edit,
             self.browse_button,
-            self.probe_button,
         ):
             widget.setEnabled(not running)
         # 端口列表的删除按钮跟着选择走，运行时一律灰掉

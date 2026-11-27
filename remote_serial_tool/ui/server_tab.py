@@ -265,14 +265,26 @@ class ServerTab(QWidget):
     # ---- 串口枚举 ----
 
     def refresh_ports(self) -> None:
-        """重新枚举系统串口，尽量保留当前选择。"""
+        """重新枚举系统串口，尽量保留当前选择。
+
+        刷新是只读操作，运行中也能点。但运行中不能把正在用的串口换掉：
+        枚举结果里没有它时，把原来那个补回列表并保持选中，否则用户会看到
+        下拉框悄悄跳到别的端口，而服务其实还在用旧的。
+        """
         previous = self.selected_port()
         ports: list[SerialPortInfo] = list(self._port_provider())
+        devices = {info.device for info in ports}
+
+        wanted = previous or self.config.serial_port
+        # 运行中且原端口已不在枚举结果里：补回列表，避免静默换端口
+        if self.is_running and wanted and wanted not in devices:
+            ports.insert(0, SerialPortInfo(device=wanted, description="（使用中）"))
+            devices.add(wanted)
+
         self.port_combo.clear()
         for info in ports:
             self.port_combo.addItem(str(info), info.device)
 
-        wanted = previous or self.config.serial_port
         if wanted:
             index = self.port_combo.findData(wanted)
             if index >= 0:
@@ -360,9 +372,10 @@ class ServerTab(QWidget):
     def _set_running_ui(self, running: bool) -> None:
         self.start_button.setEnabled(not running)
         self.stop_button.setEnabled(running)
+        # 刷新始终可用：枚举是只读的，运行中也可能想看看有没有插新串口。
+        # 真正该禁的是「换掉正在用的那个串口」——那由下面的下拉框负责。
         for widget in (
             self.port_combo,
-            self.refresh_button,
             self.baud_combo,
             self.bytesize_combo,
             self.parity_combo,
