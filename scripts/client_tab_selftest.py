@@ -104,6 +104,23 @@ def check_actions(app: QApplication) -> None:
     print("✓ 创建与删除动作驱动后端并刷新列表")
 
 
+def check_backend_switching(app: QApplication) -> None:
+    """两个后端都能选，切换后端口列表与横幅跟着变。"""
+    tab = ClientTab(Config(backend="com0com"), backend=StubBackend([]))
+
+    values = [tab.backend_combo.itemData(i) for i in range(tab.backend_combo.count())]
+    assert values == ["hhd", "com0com"], values
+    assert tab.path_label.text() == "setupc.exe:", tab.path_label.text()
+
+    tab.backend_combo.setCurrentIndex(tab.backend_combo.findData("hhd"))
+    assert tab.path_label.text() == "rspcli.exe:", tab.path_label.text()
+    assert not tab.warning_banner.isVisibleTo(tab), "HHD 安全，横幅应隐藏"
+    assert tab.port_list.count() == 0, "切到 HHD 后应重新列举"
+    tab.deleteLater()
+    app.processEvents()
+    print("✓ 后端下拉框含 HHD 与 com0com，切换后标签与横幅同步")
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
 
@@ -119,6 +136,7 @@ def main() -> int:
     check_warning_banner(app)
     check_port_list(app)
     check_actions(app)
+    check_backend_switching(app)
 
     tab = ClientTab(Config(backend="com0com", driver_path=""))
     tab.sync_config()

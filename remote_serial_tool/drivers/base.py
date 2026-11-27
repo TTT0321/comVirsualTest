@@ -93,11 +93,19 @@ def decode_console(raw: bytes) -> str:
     return raw.decode("gbk", errors="replace")
 
 
-def run_subprocess(command: list[str], *, timeout: float = 30.0) -> tuple[int, str]:
-    """真实 runner：跑一条子进程，合并 stdout 与 stderr 并按 GBK 解码。
+def run_subprocess(
+    command: list[str],
+    *,
+    timeout: float = 30.0,
+    decoder: Callable[[bytes], str] = decode_console,
+) -> tuple[int, str]:
+    """真实 runner：跑一条子进程，合并 stdout 与 stderr 并按 `decoder` 解码。
 
     只用于不需要提权的命令（`list`、非提权诊断 `remove`）。需要提权的
     命令走 `drivers/elevation.py` 的 ShellExecuteExW 路径。
+
+    `decoder` 默认按 GBK（中文 Windows 的 OEM 代码页）解；HHD 的
+    `rspcli` 可能输出 UTF-8，它自带一个先试 UTF-8 的解码器。
     """
     try:
         completed = subprocess.run(
@@ -108,7 +116,7 @@ def run_subprocess(command: list[str], *, timeout: float = 30.0) -> tuple[int, s
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return -1, f"{type(exc).__name__}: {exc}"
-    output = decode_console((completed.stdout or b"") + (completed.stderr or b""))
+    output = decoder((completed.stdout or b"") + (completed.stderr or b""))
     return completed.returncode, output
 
 

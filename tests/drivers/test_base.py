@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
-from remote_serial_tool.drivers.base import DriverError, VirtualPort, VirtualPortBackend
+from remote_serial_tool.drivers import base
+from remote_serial_tool.drivers.base import (
+    DriverError,
+    VirtualPort,
+    VirtualPortBackend,
+    decode_console,
+)
 
 
 def test_virtual_port_is_value_data():
@@ -71,3 +79,41 @@ def test_driver_error_carries_the_raw_driver_output():
     assert error.command[-1] == "PortName=COM5"
     assert "创建失败" in str(error)
     assert "拒绝访问。" in str(error)
+
+
+# ---- 控制台解码 ----
+
+def test_decode_console_uses_the_oem_code_page():
+    assert decode_console("拒绝访问。".encode("gbk")) == "拒绝访问。"
+
+
+def test_decode_console_replaces_illegal_bytes_instead_of_raising():
+    assert isinstance(decode_console(b"\xff\xfe bad"), str)
+
+
+def test_run_subprocess_accepts_a_custom_decoder(monkeypatch):
+    """不同驱动的输出编码不同，解码策略必须是可替换的。"""
+    completed = subprocess.CompletedProcess([], 0, stdout=b"ok", stderr=b"")
+    monkeypatch.setattr(base.subprocess, "run", lambda *a, **k: completed)
+    seen: list[bytes] = []
+
+    def decoder(raw: bytes) -> str:
+        seen.append(raw)
+        return "decoded"
+
+    exit_code, output = base.run_subprocess(["tool"], decoder=decoder)
+
+    assert (exit_code, output) == (0, "decoded")
+    assert seen == [b"ok"]
+
+
+def test_run_subprocess_reports_a_launch_failure_instead_of_raising(monkeypatch):
+    def fake_run(*args, **kwargs):
+        raise OSError("找不到文件")
+
+    monkeypatch.setattr(base.subprocess, "run", fake_run)
+
+    exit_code, output = base.run_subprocess(["tool"])
+
+    assert exit_code != 0
+    assert "找不到文件" in output

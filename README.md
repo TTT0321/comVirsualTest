@@ -33,6 +33,19 @@ remote_serial_tool/
 日志视图的非可视逻辑（50ms 批量合并、行数上限丢弃最旧行）放在 `LogBuffer` 里，
 widget 只是它的外壳，因此可以脱离 UI 单测。UI 层不做自动化测试（见 spec「Testing Decisions」）。
 
+## 驱动后端
+
+两个后端拓扑同构（都是成对 COM 口），工具通过 `VirtualPortBackend` 统一调用：
+
+| 后端 | 可执行文件 | 默认位置 | Secure Boot 安全 |
+|---|---|---|---|
+| **HHD**（交付后端） | `rspcli.exe` | `%ProgramFiles%\HHD Software\Virtual Serial Port Tools\` | 是（UMDF 2 用户态驱动） |
+| com0com（开发期兜底） | `setupc.exe` | `C:\Program Files (x86)\com0com\` | 否（未签名内核驱动） |
+
+路径探测顺序：配置里显式填的路径 → 环境变量（HHD 用 `HHD_RSPCLI`、com0com 用
+`COM0COM_SETUPC`）→ 常见安装位置。两个后端都需要管理员权限——`rspcli.exe` 的
+manifest 声明 `requireAdministrator`，非管理员启动会被 Windows 直接拒绝。
+
 ## 测试
 
 ```bat

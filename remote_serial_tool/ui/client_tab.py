@@ -29,15 +29,21 @@ from PySide6.QtWidgets import (
 from remote_serial_tool.config import Config
 from remote_serial_tool.drivers.base import DriverError, VirtualPort, VirtualPortBackend
 from remote_serial_tool.drivers.detect import (
+    BACKEND_NAMES,
     describe_install_hint,
-    find_setupc,
+    find_driver_path,
     make_backend,
 )
 
-BACKEND_LABELS = {"com0com": "com0com"}
+# 下拉框里显示的名字。顺序由 detect.BACKEND_NAMES 决定：HHD 是交付后端，
+# com0com 只是开发期兜底，所以 HHD 在前。
+BACKEND_LABELS = {"hhd": "HHD", "com0com": "com0com"}
+
+# 每个后端的可执行文件不同名，输入框的标签跟着后端走。
+PATH_LABELS = {"hhd": "rspcli.exe:", "com0com": "setupc.exe:"}
 
 SECURE_BOOT_WARNING = (
-    "⚠ 当前使用 com0com，该驱动未签名，需要系统处于 FLIGHTSIGNING "
+    "⚠ 当前使用 {backend}，该驱动未签名，需要系统处于 FLIGHTSIGNING "
     "或每次开机按 F7。交付环境请改用 HHD。"
 )
 
@@ -46,7 +52,8 @@ class ClientTab(QWidget):
     """客户端角色的界面容器：虚拟串口管理 + 远程连接参数。
 
     后端对象按需构造，配置一变就重建——这样路径改错时错误立刻出现，
-    而不是等到点创建才炸。
+    而不是等到点创建才炸。切换后端也会重建并重新列举端口，因为两个
+    后端的端口集合本来就不一样。
     """
 
     def __init__(
@@ -60,6 +67,8 @@ class ClientTab(QWidget):
         self.config = config
         self._backend = backend
         self._ports: list[VirtualPort] = []
+        # 每个后端各自记住自己的路径，切走再切回来不会丢，也不会串台
+        self._paths: dict[str, str] = {}
 
         layout = QVBoxLayout(self)
         layout.addWidget(self._build_driver_group())
@@ -76,7 +85,7 @@ class ClientTab(QWidget):
         group.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(group)
 
-        self.warning_banner = QLabel(SECURE_BOOT_WARNING, group)
+        self.warning_banner = QLabel("", group)
         self.warning_banner.setWordWrap(True)
         self.warning_banner.setStyleSheet(
             "QLabel { background: #4a3a00; color: #ffd866;"
@@ -88,24 +97,30 @@ class ClientTab(QWidget):
         row.addWidget(QLabel("驱动后端:", group))
 
         self.backend_combo = QComboBox(group)
-        for name, label in BACKEND_LABELS.items():
-            self.backend_combo.addItem(label, name)
+        for name in BACKEND_NAMES:
+            self.backend_combo.addItem(BACKEND_LABELS.get(name, name), name)
         self._select_backend(self.config.backend)
+        self.backend_combo.currentIndexChanged.connect(self._on_backend_changed)
         row.addWidget(self.backend_combo)
 
-        row.addWidget(QLabel("setupc.exe:", group))
+        self.path_label = QLabel(PATH_LABELS["hhd"], group)
+        row.addWidget(self.path_label)
+
+        self._paths[self._current_backend_name()] = self.config.driver_path
         self.path_edit = QLineEdit(self.config.driver_path, group)
         self.path_edit.setPlaceholderText("留空则自动探测")
+        self.path_edit.textEdited.connect(self._remember_path)
         row.addWidget(self.path_edit, 1)
 
         self.browse_button = QPushButton("浏览…", group)
-        self.browse_button.clicked.connect(self._browse_for_setupc)
+        self.browse_button.clicked.connect(self._browse_for_driver)
         row.addWidget(self.browse_button)
 
         self.probe_button = QPushButton("检测", group)
         self.probe_button.clicked.connect(self._on_probe)
         row.addWidget(self.probe_button)
 
+        self._update_path_label()
         layout.addLayout(row)
         return group
 
@@ -169,12 +184,15 @@ class ClientTab(QWidget):
 
     # ---- 后端 ----
 
+    def _current_backend_name(self) -> str:
+        return self.backend_combo.currentData() or self.config.backend
+
     @property
     def backend(self) -> VirtualPortBackend:
         """当前后端。显式注入优先（测试用），否则按配置构造。"""
         if self._backend is None:
             self._backend = make_backend(
-                self.backend_combo.currentData() or self.config.backend,
+                self._current_backend_name(),
                 self.path_edit.text().strip(),
             )
         return self._backend
@@ -183,27 +201,54 @@ class ClientTab(QWidget):
         index = self.backend_combo.findData(name)
         self.backend_combo.setCurrentIndex(index if index >= 0 else 0)
 
+    def _on_backend_changed(self, _index: int) -> None:
+        """切换后端：重建后端对象并重新列举端口。
+
+        端口列表必须刷新——两个后端的端口集合完全独立，留着上一个后端
+        的列表会让用户对着不存在的端口点删除。
+        """
+        self.path_edit.setText(self._paths.get(self._current_backend_name(), ""))
+        self._update_path_label()
+        self._invalidate_backend()
+        self.refresh_ports()
+
+    def _remember_path(self, text: str) -> None:
+        """按后端记住手填的路径，切换来回时各自恢复。"""
+        self._paths[self._current_backend_name()] = text
+        self._invalidate_backend()
+
+    def _update_path_label(self) -> None:
+        name = self._current_backend_name()
+        self.path_label.setText(PATH_LABELS.get(name, "驱动路径:"))
+
     def _invalidate_backend(self) -> None:
         self._backend = None
         self._update_warning_banner()
 
     def _update_warning_banner(self) -> None:
         """后端不安全时显示横幅。构造后端失败也当作不安全，别静默放行。"""
+        name = self._current_backend_name()
         try:
-            safe = self.backend.is_secure_boot_safe()
+            backend = self.backend
+            safe = backend.is_secure_boot_safe()
+            # 横幅点名的是实际在用的后端，不是下拉框里的选择
+            name = backend.name or name
         except ValueError:
             safe = False
+        self.warning_banner.setText(SECURE_BOOT_WARNING.format(backend=name))
         self.warning_banner.setVisible(not safe)
 
     # ---- 动作 ----
 
-    def _browse_for_setupc(self) -> None:
+    def _browse_for_driver(self) -> None:
+        name = self._current_backend_name()
         path, _ = QFileDialog.getOpenFileName(
-            self, "选择 setupc.exe", self.path_edit.text(), "可执行文件 (*.exe)"
+            self, f"选择 {PATH_LABELS.get(name, '驱动')} 可执行文件",
+            self.path_edit.text(), "可执行文件 (*.exe)"
         )
         if path:
             self.path_edit.setText(path)
-            self._invalidate_backend()
+            self._remember_path(path)
 
     def _on_probe(self) -> None:
         self._invalidate_backend()
@@ -216,15 +261,25 @@ class ClientTab(QWidget):
             self._show_info("驱动可用", f"已找到 {self.backend.name}。")
             self.refresh_ports()
         else:
-            self._show_error("驱动不可用", describe_install_hint())
+            self._show_error(
+                "驱动不可用", describe_install_hint(self._current_backend_name())
+            )
 
     def refresh_ports(self) -> None:
-        """重新列举端口对。列举失败不弹窗——它每次构造都会跑一次。"""
+        """重新列举端口对。列举失败不弹窗——它每次构造都会跑一次。
+
+        但失败要写进状态栏：HHD 未提权时列举必然失败，静默显示空列表
+        会被读成「本机没有端口对」，用户就会去点创建，然后拿到一个
+        更难懂的错。
+        """
         self._update_warning_banner()
         try:
             self._ports = self.backend.list_ports()
-        except (DriverError, ValueError):
+        except (DriverError, ValueError) as exc:
             self._ports = []
+            self.status_label.setText(str(exc))
+        else:
+            self.status_label.clear()
         self._render_ports()
 
     def _render_ports(self) -> None:
@@ -288,7 +343,7 @@ class ClientTab(QWidget):
 
     def sync_config(self) -> None:
         """把界面上的选择写回配置对象（由主窗口在关闭时保存）。"""
-        self.config.backend = self.backend_combo.currentData() or self.config.backend
+        self.config.backend = self._current_backend_name()
         self.config.driver_path = self.path_edit.text().strip()
         self.config.remote_host = self.host_edit.text().strip()
         try:
@@ -296,6 +351,8 @@ class ClientTab(QWidget):
         except ValueError:
             pass
 
-    def resolved_setupc_path(self) -> str:
-        """当前实际会用的 setupc 路径，供状态提示使用。"""
-        return find_setupc(self.path_edit.text().strip())
+    def resolved_driver_path(self) -> str:
+        """当前后端实际会用的可执行文件路径，供状态提示使用。"""
+        return find_driver_path(
+            self._current_backend_name(), self.path_edit.text().strip()
+        )
