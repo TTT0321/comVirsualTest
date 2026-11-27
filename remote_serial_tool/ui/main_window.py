@@ -32,8 +32,10 @@ class MainWindow(QMainWindow):
         try:
             # 先把界面上的选择写回配置，再落盘——否则改过的后端/路径会丢
             self.client_tab.sync_config()
-            # 服务端要停掉串口、socket 与定时器，不留孤儿线程
+            # 两个 Tab 都要停掉：服务端有串口/socket/定时器，客户端还有隧道、
+            # TCP 连接与重连定时器。漏掉任一个都会留下孤儿线程。
             self.server_tab.shutdown()
+            self.client_tab.shutdown()
             self.config.save()
         finally:
             super().closeEvent(event)
