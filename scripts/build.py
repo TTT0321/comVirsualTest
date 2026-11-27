@@ -42,6 +42,11 @@ THIRD_PARTY_NOTICES = REPOSITORY_ROOT / "THIRD-PARTY-NOTICES.md"
 SIZE_LIMIT_BYTES = 100 * 1024 * 1024
 MEGABYTE = 1024 * 1024
 
+# 完整构建的 `_internal/` 里约 47 个顶层文件（不含 PySide6 子目录）。
+# 取 35 作下限：够宽松，不至于因 PyInstaller 版本差异误报，又能挡住
+# 「只拷了二十几个文件」那种残缺产物。
+MIN_RUNTIME_FILES = 35
+
 # 体积关键。未裁剪的 PySide6 达 200–800MB；这里排除本工具从不 import 的模块。
 # 前五项是 issue #9 点名的，其余是同理的 Qt 子系统（QML/Quick、SQL、多媒体、
 # 3D、WebEngine、打印、Designer 等），widgets 应用一个都用不到。
@@ -364,6 +369,46 @@ def verify_no_broken_qt_imports(target_dir: Path) -> None:
         raise BuildError("裁剪破坏了依赖关系：\n  " + "\n  ".join(sorted(set(missing))))
 
 
+def verify_runtime_is_complete(target_dir: Path) -> None:
+    """确认产物里 Python 运行时真的齐全。
+
+    这一条是补出来的：曾经出现过 PyInstaller 退出码 0、体积也过关（65MB），
+    但 `_internal/` 里只有 24 个文件、连 `base_library.zip` 都没有的情况。
+    双击就是 `Fatal Python error: init_fs_encoding ... No module named
+    'encodings'`——体积检查完全看不出这种残缺。
+
+    缺 `base_library.zip` 尤其致命：Python 标准库全在里面，包括启动时第一个
+    要用的 `encodings`。
+    """
+    root = runtime_root(target_dir)
+
+    required = (
+        "base_library.zip",     # 标准库，缺了连 encodings 都导不进来
+        "python312.dll",        # 解释器本体（版本升级时这里要跟着改）
+        "python3.dll",
+        "VCRUNTIME140.dll",
+        "_socket.pyd",
+        "_ctypes.pyd",
+    )
+    missing = [name for name in required if not (root / name).is_file()]
+    if missing:
+        raise BuildError(
+            "产物缺少 Python 运行时文件：\n  "
+            + "\n  ".join(missing)
+            + "\n这通常是 PyInstaller 中途失败但退出码仍为 0。"
+            "请加 --clean 重新打包。"
+        )
+
+    # 文件总数做下限校验：完整构建约 47 个顶层运行时文件，残缺时只有二十几个。
+    # 用下限而不是精确值，免得 PyInstaller 版本变化导致误报。
+    total = sum(1 for path in root.rglob("*") if path.is_file())
+    if total < MIN_RUNTIME_FILES:
+        raise BuildError(
+            f"产物只有 {total} 个文件，少于预期的 {MIN_RUNTIME_FILES} 个。"
+            "这通常是 PyInstaller 中途失败但退出码仍为 0，请加 --clean 重新打包。"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_stdout()
     parser = argparse.ArgumentParser(description="打包 remote_serial_tool 并自检")
@@ -375,6 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         if not options.skip_build:
             run_pyinstaller(clean=options.clean)
             prune(TARGET_DIR)
+        verify_runtime_is_complete(TARGET_DIR)
         verify_no_broken_qt_imports(TARGET_DIR)
         copied = copy_licenses(TARGET_DIR)
         manifest = verify_manifest(EXE_PATH)
