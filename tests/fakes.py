@@ -1,7 +1,8 @@
-"""测试用的内存传输与虚拟时钟。
+"""测试用的内存传输、虚拟时钟与假命令执行器。
 
 这些替身让隧道的全部行为可以在不碰真实串口、不碰真实 socket、
-不真的等 3 秒的前提下被测出来。
+不真的等 3 秒的前提下被测出来；驱动后端同理——假 runner 返回预设
+的控制台输出，命令行构造与输出解析就都能脱离真机测。
 """
 
 from __future__ import annotations
@@ -170,3 +171,45 @@ def wait_for(predicate, timeout: float = 2.0) -> bool:
             return True
         time.sleep(0.001)
     return predicate()
+
+
+class FakeRunner:
+    """假的命令执行器：记录每条命令，按预设返回 (退出码, 输出)。
+
+    驱动后端的 runner 接缝就是这个签名，所以这里可以直接当 runner 用。
+    预设按调用顺序消费，用完后一律返回 `default`。这样测试只需写下
+    关心的那几步的输出，不必为每条命令都铺一条预设。
+    """
+
+    def __init__(
+        self,
+        responses: list[tuple[int, str]] | None = None,
+        default: tuple[int, str] = (0, ""),
+    ) -> None:
+        self.commands: list[list[str]] = []
+        self.default = default
+        self._responses = list(responses or [])
+
+    def __call__(self, command: list[str]) -> tuple[int, str]:
+        self.commands.append(list(command))
+        if self._responses:
+            return self._responses.pop(0)
+        return self.default
+
+    # ---- 断言辅助 ----
+
+    def argv_list(self) -> list[list[str]]:
+        """每条命令去掉可执行文件路径后的参数，便于断言命令构造。"""
+        return [command[1:] for command in self.commands]
+
+    def verbs(self) -> list[str]:
+        """每条命令的第一个参数（`list` / `install` / `remove`）。"""
+        return [command[1] for command in self.commands if len(command) > 1]
+
+    def remove_targets(self) -> list[str]:
+        """所有 `remove` 命令的目标，按尝试顺序。"""
+        return [command[2] for command in self.commands if command[1:2] == ["remove"]]
+
+    def reset(self) -> None:
+        self.commands.clear()
+

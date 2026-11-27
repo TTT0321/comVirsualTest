@@ -30,6 +30,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名约定
         try:
+            # 先把界面上的选择写回配置，再落盘——否则改过的后端/路径会丢
+            self.client_tab.sync_config()
+            # 服务端要停掉串口、socket 与定时器，不留孤儿线程
             self.server_tab.shutdown()
             self.config.save()
         finally:

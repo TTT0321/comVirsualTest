@@ -23,3 +23,5 @@ serial_config.json
 
 # 临时
 .scratch/
+pytest-of-*/
+.pytest_cache/
