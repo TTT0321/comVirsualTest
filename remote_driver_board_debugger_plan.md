@@ -1,5 +1,9 @@
 # 远程驱动板串口调试工具 实施计划（v5）
 
+> ⚠ **本文档已废弃（2026-11-27）。** 现行方案见 [docs/plan-v6.md](docs/plan-v6.md)。
+> 废弃原因：com0com 在 Secure Boot 开启的机器上不可交付（微软 2026-04 Windows Driver Policy 撤销交叉签名信任），v6 改用 HHD 用户态驱动；GUI 栈由 tkinter 改为 PySide6。
+> 本文保留作为历史记录——附录中的 com0com `remove` 语法兜底经验在 v6 中仍然沿用。
+
 > 单 tkinter GUI 双 Tab 工具，PyInstaller 目录模式打包成 exe。客户端页面内置「虚拟串口对管理」面板——用户输入 com0com 路径后，可直接在界面上创建/列出/删除虚拟串口对。其他代码用 pyserial 打开虚拟串口对的另一端即可透明接入。服务端页面在实验室电脑配置物理串口并启动 TCP 服务器。
 
 ---
