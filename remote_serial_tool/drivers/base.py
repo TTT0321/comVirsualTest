@@ -200,6 +200,9 @@ def run_subprocess(
 
     `decoder` 默认按 GBK（中文 Windows 的 OEM 代码页）解；HHD 的
     `rspcli` 可能输出 UTF-8，它自带一个先试 UTF-8 的解码器。
+
+    工作目录设为可执行文件所在目录：com0com 的 `setupc.exe` 用**当前工作
+    目录**去找同目录的 `setup.dll`，从别处调用会静默失败（退出码 1、无输出）。
     """
     try:
         completed = subprocess.run(
@@ -207,11 +210,33 @@ def run_subprocess(
             capture_output=True,
             timeout=timeout,
             check=False,
+            cwd=executable_dir(command[0]),
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return -1, f"{type(exc).__name__}: {exc}"
     output = decoder((completed.stdout or b"") + (completed.stderr or b""))
     return completed.returncode, output
+
+
+def executable_dir(path: str) -> str | None:
+    """可执行文件所在目录，用作子进程的工作目录。
+
+    com0com 的 `setupc.exe` 靠当前工作目录找 `setup.dll`，所以调用它时
+    必须把工作目录切到它自己所在的目录，否则会静默失败。路径无效时返回
+    None，让 subprocess 沿用父进程的工作目录。
+    """
+    if not path:
+        return None
+    from pathlib import Path
+
+    parent = Path(path).parent
+    # 裸命令名（靠 PATH 解析）的 parent 是 "."，不是真正的目录，别塞给 cwd
+    if not parent.name:
+        return None
+    try:
+        return str(parent) if parent.is_dir() else None
+    except OSError:
+        return None
 
 
 def executable_exists(path: str) -> bool:

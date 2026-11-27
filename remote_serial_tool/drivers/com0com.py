@@ -78,25 +78,29 @@ class Com0comBackend(VirtualPortBackend):
         return locate_created(ports, before, com_number, Com0comBackend.name)
 
     def delete(self, port: VirtualPort) -> None:
-        """删除虚拟串口对，按三语法兜底。
+        """删除虚拟串口对。
 
-        1. 非提权诊断运行，直接拿到驱动真实报错（语法错误 / 占用 / 权限）
-        2. 逐个提权重试——每步都可能弹 UAC
-        3. 全部失败后复查 `list`，端口对已消失也视为成功
+        `remove <索引>` 必须提权：非提权运行会静默失败（退出码 1、无任何
+        输出），所以这里没有非提权诊断这一步——那种"诊断"拿不到任何信息。
 
-        失败时抛 DriverError，消息里汇总每一次尝试与驱动原样输出。
+        提权进程的输出也不经管道，所以成功与否以**复查列表**为准：端口对
+        消失了才算删掉。驱动可能删掉却报错，也可能报成功却没删。
         """
         setupc = self._require_setupc()
-        targets = self._delete_targets(port)
-        attempts: list[str] = []
+        target = self._delete_target(port)
+        runner = self._run_elevated or run_elevated
 
-        delete_with_fallback(
-            port,
-            [[setupc, "remove", target] for target in targets],
-            run=self._run,
-            run_elevated=self._run_elevated or run_elevated,
-            pair_is_gone=lambda: self._pair_is_gone(port),
-            attempts=attempts,
+        exit_code, output = runner([setupc, "remove", target])
+
+        if self._pair_is_gone(port):
+            return
+
+        detail = output.strip() or "(提权进程无输出)"
+        raise DriverError(
+            f"删除虚拟串口对 {port.com_name or '?'} 失败：端口仍然存在",
+            command=[setupc, "remove", target],
+            exit_code=exit_code,
+            output=detail,
         )
 
     def is_secure_boot_safe(self) -> bool:
@@ -151,19 +155,26 @@ class Com0comBackend(VirtualPortBackend):
             return set()
 
     @staticmethod
-    def _delete_targets(port: VirtualPort) -> list[str]:
-        """按兜底顺序给出 `remove` 的参数：端口名 → CNCAx → CNCBx。"""
-        targets: list[str] = []
+    def _delete_target(port: VirtualPort) -> str:
+        """给出 `remove` 的参数：端口对的数字索引。
+
+        com0com 2.2.2.0 的 `remove` 只认索引数字（`remove 1` 删 CNCA1/CNCB1），
+        不认 `PortName=COMx`，也不认设备名——后两种写法一律回 `Invalid command`。
+        索引取自设备名后缀：CNCA1 → 1。
+
+        索引对不上时退回到端口名，让驱动自己报错，总比什么都不试要好。
+        """
+        for device in port.device_ids:
+            match = _DEVICE_LINE.match(device)
+            if match is not None:
+                return match.group(2)
         if port.com_name:
-            targets.append(f"PortName={port.com_name}")
-        targets.extend(port.device_ids)
-        if not targets:
-            raise DriverError(
-                "该虚拟串口对没有可删除的端口名或驱动设备名",
-                command=[],
-                output=f"com_name={port.com_name!r} device_ids={port.device_ids!r}",
-            )
-        return targets
+            return f"PortName={port.com_name}"
+        raise DriverError(
+            "该虚拟串口对没有可删除的驱动设备名或端口名",
+            command=[],
+            output=f"com_name={port.com_name!r} device_ids={port.device_ids!r}",
+        )
 
     def _pair_is_gone(self, port: VirtualPort) -> bool:
         """复查列表，判断这一对是否已经不在了。

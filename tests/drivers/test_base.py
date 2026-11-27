@@ -123,3 +123,41 @@ def test_run_subprocess_reports_a_launch_failure_instead_of_raising(monkeypatch)
 
     assert exit_code != 0
     assert "找不到文件" in output
+
+
+def test_run_subprocess_runs_in_the_executable_directory(monkeypatch, tmp_path):
+    """com0com 的 setupc.exe 靠当前工作目录找同目录的 setup.dll。
+
+    从别处调用会静默失败（退出码 1、无输出），所以子进程的工作目录必须
+    切到可执行文件自己所在的目录。
+    """
+    executable = tmp_path / "setupc.exe"
+    executable.write_bytes(b"")
+    seen: dict[str, object] = {}
+    completed = subprocess.CompletedProcess([], 0, stdout=b"ok", stderr=b"")
+
+    def fake_run(command, **kwargs):
+        seen["cwd"] = kwargs.get("cwd")
+        return completed
+
+    monkeypatch.setattr(base.subprocess, "run", fake_run)
+
+    base.run_subprocess([str(executable), "list"])
+
+    assert seen["cwd"] == str(tmp_path)
+
+
+def test_run_subprocess_leaves_cwd_alone_when_the_path_has_no_directory(monkeypatch):
+    """裸命令名（靠 PATH 解析）没有可用的目录，不该硬塞一个 cwd。"""
+    seen: dict[str, object] = {}
+    completed = subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
+
+    def fake_run(command, **kwargs):
+        seen["cwd"] = kwargs.get("cwd")
+        return completed
+
+    monkeypatch.setattr(base.subprocess, "run", fake_run)
+
+    base.run_subprocess(["tool"])
+
+    assert seen["cwd"] is None

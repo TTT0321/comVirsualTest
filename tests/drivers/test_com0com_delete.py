@@ -1,9 +1,13 @@
-"""com0com 后端：删除端口对的三语法兜底。
+"""com0com 后端：删除端口对。
 
-`setupc remove` 在不同版本/安装环境里接受的参数形式不一，所以按
-`PortName=COMx` → `CNCAx` → `CNCBx` 依次尝试；先做一次非提权诊断
-运行拿到驱动真实报错，再逐个提权重试，全部失败后复查 `list`，
-端口对已消失也算成功。
+实测确认（com0com 2.2.2.0 x64 签名版，2026-11-28）：`setupc remove` 只认
+**端口对的数字索引**——`remove 1` 删掉 CNCA1/CNCB1。`remove PortName=COMx`
+与 `remove CNCA1` 都回 `Invalid command`。
+
+而且 `remove` 必须提权：非提权运行静默失败（退出码 1、无任何输出），
+所以这里不做非提权诊断——那种"诊断"什么也拿不到。
+
+提权进程的输出也不经管道，所以成功与否以**复查列表**为准。
 """
 
 from __future__ import annotations
@@ -36,127 +40,79 @@ def make_backend(runner: FakeRunner, elevated: FakeRunner, path: str) -> Com0com
     return Com0comBackend(path, runner=runner, elevated_runner=elevated)
 
 
-def test_delete_succeeds_on_the_first_non_elevated_attempt(setupc):
-    runner = FakeRunner([(0, "")])
-    elevated = FakeRunner()
+def test_delete_uses_the_numeric_index_from_the_device_name(setupc):
+    """CNCA1 → `remove 1`。这是唯一被驱动接受的删除形式。"""
+    runner = FakeRunner([(0, GONE)])
+    elevated = FakeRunner([(0, "")])
 
     make_backend(runner, elevated, setupc).delete(PAIR)
 
-    assert runner.commands == [[setupc, "remove", "PortName=COM5"]]
-    assert elevated.commands == []
+    assert elevated.commands == [[setupc, "remove", "1"]]
 
 
-def test_delete_falls_back_through_all_three_syntaxes(setupc):
-    # 非提权诊断三次 + 提权三次 + 最后复查 list
-    runner = FakeRunner(
-        [
-            (2, "语法错误"),
-            (2, "语法错误"),
-            (2, "语法错误"),
-            (0, GONE),
-        ]
+def test_delete_is_always_elevated(setupc):
+    """非提权 remove 静默失败，所以一次都不能走非提权路径。"""
+    runner = FakeRunner([(0, GONE)])
+    elevated = FakeRunner([(0, "")])
+
+    make_backend(runner, elevated, setupc).delete(PAIR)
+
+    assert runner.remove_targets() == []
+
+
+def test_delete_derives_the_index_from_either_side_of_the_pair(setupc):
+    """设备名顺序不保证，取第一个能解析出索引的。"""
+    runner = FakeRunner([(0, GONE)])
+    elevated = FakeRunner([(0, "")])
+
+    reversed_pair = VirtualPort(
+        com_name="COM5",
+        peer="COM6",
+        backend_name="com0com",
+        device_ids=("CNCB7", "CNCA7"),
     )
-    elevated = FakeRunner([(2, "拒绝访问。"), (2, "拒绝访问。"), (2, "拒绝访问。")])
+    make_backend(runner, elevated, setupc).delete(reversed_pair)
 
-    make_backend(runner, elevated, setupc).delete(PAIR)
-
-    assert runner.remove_targets() == ["PortName=COM5", "CNCA1", "CNCB1"]
-    assert elevated.commands == [
-        [setupc, "remove", "PortName=COM5"],
-        [setupc, "remove", "CNCA1"],
-        [setupc, "remove", "CNCB1"],
-    ]
-
-
-def test_delete_succeeds_when_an_elevated_retry_works(setupc):
-    runner = FakeRunner([(2, "语法错误"), (2, "语法错误"), (2, "语法错误")])
-    elevated = FakeRunner([(2, "拒绝访问。"), (0, "")])
-
-    make_backend(runner, elevated, setupc).delete(PAIR)
-
-    assert elevated.commands[-1] == [setupc, "remove", "CNCA1"]
-    assert len(elevated.commands) == 2
+    assert elevated.commands == [[setupc, "remove", "7"]]
 
 
 def test_delete_treats_a_vanished_pair_as_success(setupc):
-    runner = FakeRunner(
-        [
-            (2, "语法错误"),
-            (2, "语法错误"),
-            (2, "语法错误"),
-            (0, GONE),
-        ]
-    )
-    elevated = FakeRunner([(2, "拒绝访问。"), (2, "拒绝访问。"), (2, "拒绝访问。")])
+    """提权输出拿不到，只能复查列表；端口对消失即成功。"""
+    runner = FakeRunner([(0, GONE)])
+    elevated = FakeRunner([(1, "")])  # 即使退出码非零
 
     make_backend(runner, elevated, setupc).delete(PAIR)  # 不抛异常即成功
 
 
-def test_delete_raises_driver_error_carrying_every_attempt(setupc):
-    runner = FakeRunner(
-        [
-            (2, "未知参数 PortName=COM5"),
-            (2, "未知设备 CNCA1"),
-            (2, "未知设备 CNCB1"),
-            (0, STILL_THERE),
-        ]
-    )
-    elevated = FakeRunner(
-        [
-            (5, "拒绝访问。"),
-            (5, "设备正在使用。"),
-            (5, "设备正在使用。"),
-        ]
-    )
+def test_delete_raises_when_the_pair_survives(setupc):
+    runner = FakeRunner([(0, STILL_THERE)])
+    elevated = FakeRunner([(5, "")])
 
     with pytest.raises(DriverError) as caught:
         make_backend(runner, elevated, setupc).delete(PAIR)
 
-    message = str(caught.value)
-    assert "未知参数 PortName=COM5" in message
-    assert "未知设备 CNCA1" in message
-    assert "拒绝访问。" in message
-    assert "设备正在使用。" in message
     assert caught.value.exit_code == 5
+    assert "仍然存在" in str(caught.value)
 
 
-def test_delete_retries_every_syntax_even_after_a_permission_error(setupc):
-    """权限拒绝也要把三种语法试完——错误可能只是第一种形式不被接受。"""
-    runner = FakeRunner([(5, "拒绝访问。"), (5, "拒绝访问。"), (5, "拒绝访问。")])
-    elevated = FakeRunner(
-        [
-            (5, "拒绝访问。"),
-            (0, "已删除 CNCA1"),
-        ]
-    )
+def test_delete_does_not_claim_success_when_the_followup_list_fails(setupc):
+    """看不到不等于删掉了。复查失败时必须报错。"""
+    runner = FakeRunner([(2, "list 不可用")])
+    elevated = FakeRunner([(0, "")])
 
-    make_backend(runner, elevated, setupc).delete(PAIR)
-
-    assert runner.remove_targets() == ["PortName=COM5", "CNCA1", "CNCB1"]
-    assert len(elevated.commands) == 2
+    with pytest.raises(DriverError):
+        make_backend(runner, elevated, setupc).delete(PAIR)
 
 
-def test_delete_skips_the_portname_syntax_when_the_port_has_no_name(setupc):
-    unnamed = VirtualPort(
-        com_name="", peer="", backend_name="com0com", device_ids=("CNCA1", "CNCB1")
-    )
-    runner = FakeRunner([(2, "语法错误"), (2, "语法错误"), (0, GONE)])
-    elevated = FakeRunner([(2, "拒绝访问。"), (2, "拒绝访问。")])
-
-    make_backend(runner, elevated, setupc).delete(unnamed)
-
-    assert runner.remove_targets() == ["CNCA1", "CNCB1"]
-
-
-def test_delete_uses_only_the_port_name_when_device_ids_are_unknown(setupc):
+def test_delete_falls_back_to_the_port_name_when_device_ids_are_unknown(setupc):
+    """没有设备名就没有索引。退回端口名让驱动自己报错，好过什么都不试。"""
     named = VirtualPort(com_name="COM5", peer="COM6", backend_name="com0com")
-    runner = FakeRunner([(2, "语法错误"), (2, "语法错误"), (0, STILL_THERE)])
-    elevated = FakeRunner([(2, "拒绝访问。"), (2, "拒绝访问。")])
+    runner = FakeRunner([(0, STILL_THERE)])
+    elevated = FakeRunner([(2, "")])
 
     with pytest.raises(DriverError):
         make_backend(runner, elevated, setupc).delete(named)
 
-    assert runner.remove_targets() == ["PortName=COM5"]
     assert elevated.commands == [[setupc, "remove", "PortName=COM5"]]
 
 
@@ -170,32 +126,5 @@ def test_delete_reports_a_pair_with_nothing_to_identify_it(setupc):
         )
 
     assert runner.commands == []
+    assert elevated.commands == []
     assert "驱动设备名" in str(caught.value)
-
-
-def test_delete_does_not_claim_success_when_the_followup_list_fails(setupc):
-    runner = FakeRunner(
-        [
-            (2, "语法错误"),
-            (2, "语法错误"),
-            (2, "语法错误"),
-            (2, "list 不可用"),
-        ]
-    )
-    elevated = FakeRunner([(2, "拒绝访问。"), (2, "拒绝访问。"), (2, "拒绝访问。")])
-
-    with pytest.raises(DriverError):
-        make_backend(runner, elevated, setupc).delete(PAIR)
-
-
-def test_delete_diagnostic_run_is_not_elevated(setupc):
-    runner = FakeRunner([(2, "语法错误"), (2, "语法错误"), (2, "语法错误"), (0, GONE)])
-    elevated = FakeRunner([(0, "")])
-
-    make_backend(runner, elevated, setupc).delete(PAIR)
-
-    assert [command[1] for command in runner.commands] == [
-        "remove",
-        "remove",
-        "remove",
-    ]
