@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Callable
 
@@ -44,3 +45,16 @@ class TrafficEvent:
 
 # 流量回调的签名：(direction, timestamp, data)
 TrafficCallback = Callable[[Direction, float, bytes], None]
+
+
+def format_traffic_line(direction: Direction, timestamp: float, data: bytes) -> str:
+    """把一段被旁观的字节排成一行流量文本。
+
+    形状是 `[HH:MM:SS.mmm] 方向标记  HEX`。时间戳取本机时区——实验室电脑
+    上看到的时刻应当就是墙上时钟。毫秒由整数运算得出，避免四舍五入写出
+    `.1000`。
+    """
+    moment = datetime.fromtimestamp(timestamp)
+    millis = moment.microsecond // 1000
+    stamp = f"{moment:%H:%M:%S}.{millis:03d}"
+    return f"[{stamp}] {direction.label}  {data.hex(' ').upper()}"

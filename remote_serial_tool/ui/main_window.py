@@ -30,6 +30,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名约定
         try:
+            self.server_tab.shutdown()
             self.config.save()
         finally:
             super().closeEvent(event)
