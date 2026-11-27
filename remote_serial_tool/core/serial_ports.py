@@ -183,7 +183,6 @@ def classify_open_error(device: str, exc: BaseException) -> SerialPortError:
     return error
 
 
-
 def enumerate_ports(
     source: Callable[[], Iterable] | None = None,
 ) -> list[SerialPortInfo]:
