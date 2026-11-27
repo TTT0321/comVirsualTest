@@ -1,26 +1,35 @@
 @echo off
 REM ============================================================
-REM  远程驱动板串口调试工具 - PyInstaller 目录模式打包脚本
-REM  产物: dist\remote_serial_tool\remote_serial_tool.exe
-REM  将整个 dist\remote_serial_tool\ 目录拷贝到实验室电脑即可运行
-REM  （实验室电脑无需安装 Python）
+REM  remote_serial_tool - build entry point (thin wrapper)
+REM
+REM  All build logic lives in scripts\build.py: it invokes PyInstaller,
+REM  prunes unused Qt modules, copies LICENSES into the dist directory,
+REM  and self-checks size / manifest / license files.
+REM  This batch file only changes to the repo root and hands over,
+REM  so it can be double-clicked or run from cmd.
+REM
+REM  Output: dist\remote_serial_tool\remote_serial_tool.exe
+REM  Copy the whole dist\remote_serial_tool\ directory to the target
+REM  machine; no Python installation is required there.
+REM
+REM  Equivalent command (non-interactive, CI friendly):
+REM      python -m uv run python scripts\build.py
+REM
+REM  NOTE: keep this file ASCII-only. cmd.exe parses .bat with the
+REM  OEM codepage, so UTF-8 Chinese comments break command parsing.
 REM ============================================================
-chcp 65001 >nul
+setlocal
 cd /d "%~dp0"
 
-REM 安装依赖（如未装）
-pip install pyserial pyinstaller -q
-
-REM 目录模式打包
-pyinstaller --noconfirm --onedir --name remote_serial_tool ^
-  --hidden-import serial ^
-  --hidden-import serial.tools.list_ports ^
-  --hidden-import serial.serialwin32 ^
-  --hidden-import serial.tools.list_ports_windows ^
-  remote_serial_tool.py
+REM uv is installed as a Python module on this machine, not as a standalone exe
+python -m uv run python scripts\build.py %*
+set "CODE=%ERRORLEVEL%"
 
 echo.
-echo 打包完成: dist\remote_serial_tool\remote_serial_tool.exe
-echo 将整个 dist\remote_serial_tool\ 目录拷贝到实验室电脑即可运行。
-echo 提示：config.json 会在运行时自动生成于 exe 同目录。
-pause
+if not "%CODE%"=="0" (
+  echo [build_exe] BUILD FAILED, exit code %CODE%
+) else (
+  echo [build_exe] Build OK: dist\remote_serial_tool\remote_serial_tool.exe
+  echo [build_exe] Copy the whole dist\remote_serial_tool\ directory to the target machine.
+)
+exit /b %CODE%

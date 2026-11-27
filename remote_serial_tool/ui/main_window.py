@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMainWindow, QTabWidget
 
 from remote_serial_tool.config import Config
+from remote_serial_tool.ui import about as about_module
 from remote_serial_tool.ui.client_tab import ClientTab
 from remote_serial_tool.ui.server_tab import ServerTab
 
@@ -21,12 +23,20 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("远程串口调试工具")
         self.resize(1000, 720)
 
+        # 「关于」放在帮助菜单：LGPL 要求声明对用户可见，而不是埋在文件里
+        self.about_action = QAction("关于(&A)", self)
+        self.about_action.triggered.connect(self.show_about)
+        self.menuBar().addMenu("帮助(&H)").addAction(self.about_action)
+
         self.tabs = QTabWidget(self)
         self.server_tab = ServerTab(self.config, self)
         self.client_tab = ClientTab(self.config, self)
         self.tabs.addTab(self.server_tab, "服务端")
         self.tabs.addTab(self.client_tab, "客户端")
         self.setCentralWidget(self.tabs)
+
+    def show_about(self) -> None:
+        about_module.show_about(self)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名约定
         try:
