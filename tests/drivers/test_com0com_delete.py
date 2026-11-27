@@ -138,7 +138,7 @@ def test_delete_retries_every_syntax_even_after_a_permission_error(setupc):
 
 def test_delete_skips_the_portname_syntax_when_the_port_has_no_name(setupc):
     unnamed = VirtualPort(
-        com_name="", backend_name="com0com", device_ids=("CNCA1", "CNCB1")
+        com_name="", peer="", backend_name="com0com", device_ids=("CNCA1", "CNCB1")
     )
     runner = FakeRunner([(2, "语法错误"), (2, "语法错误"), (0, GONE)])
     elevated = FakeRunner([(2, "拒绝访问。"), (2, "拒绝访问。")])
@@ -149,7 +149,7 @@ def test_delete_skips_the_portname_syntax_when_the_port_has_no_name(setupc):
 
 
 def test_delete_uses_only_the_port_name_when_device_ids_are_unknown(setupc):
-    named = VirtualPort(com_name="COM5", backend_name="com0com")
+    named = VirtualPort(com_name="COM5", peer="COM6", backend_name="com0com")
     runner = FakeRunner([(2, "语法错误"), (2, "语法错误"), (0, STILL_THERE)])
     elevated = FakeRunner([(2, "拒绝访问。"), (2, "拒绝访问。")])
 
@@ -166,11 +166,11 @@ def test_delete_reports_a_pair_with_nothing_to_identify_it(setupc):
 
     with pytest.raises(DriverError) as caught:
         make_backend(runner, elevated, setupc).delete(
-            VirtualPort(com_name="", backend_name="com0com")
+            VirtualPort(com_name="", peer="", backend_name="com0com")
         )
 
     assert runner.commands == []
-    assert "设备名" in str(caught.value)
+    assert "驱动设备名" in str(caught.value)
 
 
 def test_delete_does_not_claim_success_when_the_followup_list_fails(setupc):

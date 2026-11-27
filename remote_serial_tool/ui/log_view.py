@@ -1,7 +1,8 @@
 """日志视图：QPlainTextEdit + 环形行缓冲 + 50ms 批量追加。
 
-非可视部分（合并、丢弃最旧行）放在 LogBuffer 里，widget 只是它的外壳，
-因此批量与截断行为可以脱离 UI 单测。见 docs/spec-v6.md「日志视图」。
+非可视部分（合并、丢弃最旧行、显示模式与方向开关）放在 LogBuffer /
+TrafficDisplay 里，widget 只是它的外壳，因此批量与截断行为可以脱离 UI
+单测。见 docs/spec-v6.md「日志视图」。
 """
 
 from __future__ import annotations
@@ -13,7 +14,11 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QPlainTextEdit
 
-from remote_serial_tool.core.observer import Direction
+from remote_serial_tool.core.observer import (
+    Direction,
+    DisplayMode,
+    TrafficDisplay,
+)
 
 DEFAULT_MAX_LINES = 50000
 BATCH_INTERVAL_MS = 50
@@ -52,6 +57,14 @@ class LogBuffer:
     def dropped_lines(self) -> int:
         """因超出上限而丢弃的行数（累计）。"""
         return self._dropped
+
+    def restore_dropped(self, dropped: int) -> None:
+        """接回改上限之前已经累计的丢弃数。
+
+        新建一个 LogBuffer 会把计数清零，而「一共丢了多少行」是跨上限
+        调整的累计事实——清零会让用户以为一行都没丢过。
+        """
+        self._dropped = max(0, int(dropped))
 
     def append(self, direction: Direction, text: str) -> None:
         """追加一段文本。内嵌换行按行拆开，空行丢弃。"""
@@ -92,9 +105,19 @@ class LogBuffer:
 
 
 class LogView(QPlainTextEdit):
-    """只读日志视图。worker 线程不得直接调用，跨线程请走 Qt 信号。"""
+    """只读日志视图。worker 线程不得直接调用，跨线程请走 Qt 信号。
 
-    def __init__(self, max_lines: int = DEFAULT_MAX_LINES, parent=None) -> None:
+    显示模式与方向开关都在 `display` 上：关掉某个方向后，那个方向的
+    流量既不上屏也不进保存的日志——用户关掉它就是为了不看它。
+    """
+
+    def __init__(
+        self,
+        max_lines: int = DEFAULT_MAX_LINES,
+        parent=None,
+        *,
+        display: TrafficDisplay | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setReadOnly(True)
         self.setMaximumBlockCount(max_lines)
@@ -103,6 +126,7 @@ class LogView(QPlainTextEdit):
         self.setLineWrapMode(QPlainTextEdit.NoWrap)
 
         self._buffer = LogBuffer(max_lines)
+        self.display = display if display is not None else TrafficDisplay()
         self._formats = {
             direction: self._make_format(color)
             for direction, color in DIRECTION_COLORS.items()
@@ -122,6 +146,24 @@ class LogView(QPlainTextEdit):
     @property
     def buffer(self) -> LogBuffer:
         return self._buffer
+
+    @property
+    def display_mode(self) -> DisplayMode:
+        return self.display.mode
+
+    def set_display_mode(self, mode: DisplayMode) -> None:
+        """切换字节的显示模式。只影响之后的流量，已显示的行不重排。"""
+        self.display.mode = mode
+
+    def set_direction_shown(self, direction: Direction, shown: bool) -> None:
+        """单独开关某个方向的流量显示。"""
+        self.display.set_shown(direction, shown)
+
+    def append_traffic(self, direction: Direction, timestamp: float, data: bytes) -> None:
+        """按当前显示设置排队一段流量；该方向被关掉时整段丢掉。"""
+        line = self.display.format(direction, timestamp, data)
+        if line is not None:
+            self.append_line(direction, line)
 
     def append_line(self, direction: Direction, text: str) -> None:
         """排队一行。真正写入发生在 50ms 后的 flush()。
@@ -156,10 +198,26 @@ class LogView(QPlainTextEdit):
         self._buffer.clear()
         self.clear()
 
+    def traffic_text(self) -> str:
+        """当前流量区的全部文本，供「保存日志」写文件。
+
+        先 flush 一次：50ms 批量窗口里还没上屏的行也是用户看到的流量，
+        保存时不该丢掉最后几十毫秒。
+        """
+        self.flush()
+        return self.toPlainText()
+
     def set_max_lines(self, max_lines: int) -> None:
-        """改变行数上限。已排队但未显示的行按新上限重新截断，不静默丢失。"""
+        """改变行数上限。
+
+        已排队但未显示的行按新上限重新截断，不静默丢失；已累计的丢弃
+        计数一并保留——它是「这个会话一共丢了多少行」的累计事实，改一次
+        上限不该把它清零。
+        """
         pending = self._buffer.take_batch()
+        dropped = self._buffer.dropped_lines
         self._buffer = LogBuffer(max_lines)
+        self._buffer.restore_dropped(dropped)
         self.setMaximumBlockCount(max_lines)
         for segment in pending:
             self._buffer.append(segment.direction, segment.text)

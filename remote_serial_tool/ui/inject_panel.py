@@ -4,7 +4,7 @@
 「注入」与 spec「注入」）：
 
 - **隧道**：交给 `ClientService.inject(TUNNEL, ...)`，写 B 侧 TCP。字节不
-  经过虚拟串口，因此第三方程序看不到，适合探测设备响应。
+  经过虚拟串口，因此第三方程序看不到，适合探测驱动板响应。
 - **虚拟串口**：交给 `ClientService.inject(SERIAL, ...)`，写 A 侧，也就是
   工具占用的那一端。对端由第三方程序持有，因此它会读到这些字节。
 
@@ -270,7 +270,7 @@ class InjectionSender:
     def _write(self, payload: bytes, target: InjectionTarget) -> bool:
         service = self._service_provider()
         if service is None:
-            self._error("尚未连接，无法注入。请先连接远程端。")
+            self._error("尚未连接，无法注入。请先连接服务端。")
             return False
         try:
             written = service.inject(target, payload)

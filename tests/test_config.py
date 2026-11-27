@@ -27,7 +27,7 @@ def test_save_then_load_roundtrip(tmp_path):
         remote_port=7777,
         max_log_lines=1000,
         backend="com0com",
-        driver_path=r"C:\com0com\setupc.exe",
+        backend_path=r"C:\com0com\setupc.exe",
     )
 
     saved.save(path)

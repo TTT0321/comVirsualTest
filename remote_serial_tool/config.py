@@ -47,9 +47,10 @@ class Config:
     remote_port: int = 8888
     # 日志视图行数上限
     max_log_lines: int = 50000
-    # 驱动后端选择与可执行文件路径
+    # 驱动后端选择与它的可执行文件路径。两个名字都统一在「后端」上：
+    # 一个概念一个名字，避免 driver_path 与 backend 看起来像两回事。
     backend: str = "hhd"
-    driver_path: str = ""
+    backend_path: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)

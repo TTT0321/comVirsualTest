@@ -20,7 +20,6 @@ class StubBackend(VirtualPortBackend):
     """只提供固定数据的后端，让冒烟检查不依赖本机装没装 com0com。"""
 
     name = "com0com"
-    requires_elevation = True
 
     def __init__(self, ports: list[VirtualPort], safe: bool = False) -> None:
         self.ports = ports
@@ -71,7 +70,7 @@ def check_port_list(app: QApplication) -> None:
             device_ids=("CNCA0", "CNCB0"),
         ),
         VirtualPort(
-            com_name="COM7", peer=None, backend_name="com0com",
+            com_name="COM7", peer="", backend_name="com0com",
             device_ids=("CNCA1", "CNCB1"),
         ),
     ]
@@ -138,7 +137,7 @@ def main() -> int:
     check_actions(app)
     check_backend_switching(app)
 
-    tab = ClientTab(Config(backend="com0com", driver_path=""))
+    tab = ClientTab(Config(backend="com0com", backend_path=""))
     tab.sync_config()
     assert tab.config.backend == "com0com"
     assert tab.port_list.count() == 0, "本机未装 com0com 时列表应为空"

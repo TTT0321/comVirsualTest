@@ -126,6 +126,11 @@ def test_list_ports_treats_dash_portname_as_unassigned(tmp_path):
 
 
 def test_list_ports_keeps_a_pair_whose_peer_is_unassigned(tmp_path):
+    """一端还没分到 COM 名时，仍按成对报告，peer 是空串而不是 None。
+
+    ADR-0002 否决了单口形态，所以抽象层里 peer 不可缺省；对端暂时没名字
+    时用空串表示「还没分配」，端口对本身仍然是一个完整的对。
+    """
     setupc = tmp_path / "setupc.exe"
     setupc.write_bytes(b"MZ")
     output = "CNCA0 PortName=COM5 EmuBR=yes\nCNCB0 PortName=- EmuBR=yes\n"
@@ -135,7 +140,8 @@ def test_list_ports_keeps_a_pair_whose_peer_is_unassigned(tmp_path):
 
     assert len(ports) == 1
     assert ports[0].com_name == "COM5"
-    assert ports[0].peer is None
+    assert ports[0].peer == ""
+    assert ports[0].names == ("COM5",)
 
 
 def test_list_ports_tolerates_crlf_line_endings(tmp_path):
@@ -175,5 +181,5 @@ def test_backend_reports_its_identity():
     backend = Com0comBackend(SETUPC, runner=FakeRunner())
 
     assert backend.name == "com0com"
-    assert backend.requires_elevation is True
+    assert backend.is_secure_boot_safe() is False
     assert backend.is_secure_boot_safe() is False

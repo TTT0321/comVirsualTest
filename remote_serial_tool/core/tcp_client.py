@@ -12,21 +12,19 @@
 
 from __future__ import annotations
 
-import logging
 import socket
 import threading
 
+from remote_serial_tool.core.sockets import close_socket_quietly
 from remote_serial_tool.core.tcp_listener import TcpTransport
 from remote_serial_tool.core.transport import Transport
-
-logger = logging.getLogger(__name__)
 
 # 连接超时：既要容忍慢网络，又不能让「断开」看起来卡死。
 CONNECT_TIMEOUT_SECONDS = 5.0
 
 
 class TcpConnectError(ConnectionError):
-    """连不上远程端。消息面向用户，不携带 traceback。"""
+    """连不上服务端。消息面向用户，不携带 traceback。"""
 
 
 class TcpClient:
@@ -74,7 +72,7 @@ class TcpClient:
             self._transports.clear()
 
         for sock in pending:
-            _close_socket_quietly(sock)
+            close_socket_quietly(sock)
         for transport in transports:
             transport.close()
 
@@ -95,7 +93,7 @@ class TcpClient:
         for family, socktype, proto, _, address in addresses:
             sock = socket.socket(family, socktype, proto)
             if not self._register(sock):
-                _close_socket_quietly(sock)
+                close_socket_quietly(sock)
                 raise TcpConnectError("连接已取消")
             try:
                 sock.settimeout(self._timeout)
@@ -103,7 +101,7 @@ class TcpClient:
             except OSError as exc:
                 last_error = exc
                 self._forget(sock)
-                _close_socket_quietly(sock)
+                close_socket_quietly(sock)
                 # close() 会关掉进行中的 socket，connect 于是抛
                 # WSAENOTSOCK 之类的噪音。用户点的是「断开」，不该看到它。
                 if self._closing:
@@ -112,7 +110,7 @@ class TcpClient:
 
             self._forget(sock)
             if self._closing:
-                _close_socket_quietly(sock)
+                close_socket_quietly(sock)
                 raise TcpConnectError("连接已取消")
             # 必须回到阻塞模式：带着超时读会被 TcpTransport 当成对端关闭，
             # 于是空闲连接每隔几秒就「掉线」一次。
@@ -135,13 +133,6 @@ class TcpClient:
             self._pending.discard(sock)
 
 
-def _close_socket_quietly(sock: socket.socket) -> None:
-    try:
-        sock.close()
-    except OSError:
-        logger.debug("关闭 socket 失败", exc_info=True)
-
-
 def _connect_error_message(
     label: str, exc: OSError | None, timeout: float
 ) -> str:
@@ -151,7 +142,7 @@ def _connect_error_message(
     if isinstance(exc, TimeoutError) or "timed out" in text:
         return f"连接 {label} 超时（{timeout:g} 秒）。请检查远程地址与网络。"
     if code in (10061, 61) or "refused" in text:
-        return f"远程端 {label} 拒绝连接。请确认服务端已启动并正在监听。"
+        return f"服务端 {label} 拒绝连接。请确认服务端已启动并正在监听。"
     if code in (10065, 113) or "unreachable" in text:
         return f"无法到达 {label}。请检查网络连接。"
     return f"无法连接 {label}：{exc}"

@@ -36,17 +36,24 @@ def test_virtual_port_is_value_data():
 
 
 def test_virtual_port_is_immutable():
-    port = VirtualPort(com_name="COM5", backend_name="com0com")
+    port = VirtualPort(com_name="COM5", peer="COM6", backend_name="com0com")
 
     with pytest.raises(AttributeError):
         port.com_name = "COM9"  # type: ignore[misc]
 
 
-def test_virtual_port_defaults_to_a_lone_port():
-    port = VirtualPort(com_name="COM5", backend_name="com0com")
+def test_virtual_port_always_has_a_peer():
+    """ADR-0002 只采纳成对端口，抽象层不该能表示单口接管道。"""
+    port = VirtualPort(com_name="COM5", peer="COM6", backend_name="com0com")
 
-    assert port.peer is None
+    assert port.peer == "COM6"
     assert port.device_ids == ()
+    assert port.names == ("COM5", "COM6")
+
+
+def test_virtual_port_rejects_a_missing_peer():
+    with pytest.raises(TypeError):
+        VirtualPort(com_name="COM5", backend_name="com0com")  # type: ignore[call-arg]
 
 
 def test_backend_cannot_be_instantiated_directly():
@@ -57,7 +64,6 @@ def test_backend_cannot_be_instantiated_directly():
 def test_backend_requires_every_operation():
     class Incomplete(VirtualPortBackend):
         name = "incomplete"
-        requires_elevation = False
 
         def probe(self) -> bool:
             return True

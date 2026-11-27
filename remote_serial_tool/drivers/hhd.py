@@ -10,8 +10,11 @@ HHD 的命令行细节只出现在这个文件里。`rspcli.exe` 的 manifest �
 - **创建 / 删除**走提权 runner，和 com0com 一致：失败时至少要能拿到
   真实退出码（HRESULT）。
 
-`rspcli` 没有 `-status` 动词，只有 `-list`；端口是否真的可用只能靠
+`rspcli` 没有 `-status` 动词，只有 `-list`；端口对是否真的可用只能靠
 `-list` 复查或枚举 `HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM`。
+
+词汇注意：`rspcli` 自己的命令行动词是 `bridge`（外部命令串，必须原样
+保留），但本工具里这个概念叫**虚拟串口对**（见 GLOSSARY）。
 """
 
 from __future__ import annotations
@@ -23,13 +26,15 @@ from remote_serial_tool.drivers.base import (
     Runner,
     VirtualPort,
     VirtualPortBackend,
+    delete_with_fallback,
     executable_exists,
+    locate_created,
     run_subprocess,
 )
 from remote_serial_tool.drivers.elevation import run_elevated
 
 # 一行端口对：`COM8 <-> COM9`。计数头、提示语、报错都不匹配，直接跳过。
-_BRIDGE_LINE = re.compile(r"^\s*(COM\d+)\s*<->\s*(COM\d+)\s*$", re.IGNORECASE)
+_PAIR_LINE = re.compile(r"^\s*(COM\d+)\s*<->\s*(COM\d+)\s*$", re.IGNORECASE)
 
 # 端口号：`COM8` 或裸 `8`。
 _PORT_NUMBER = re.compile(r"^(?:COM)?(\d+)$", re.IGNORECASE)
@@ -75,13 +80,12 @@ def _looks_like_missing_elevation(output: str) -> bool:
 class HhdBackend(VirtualPortBackend):
     """HHD Software Virtual Serial Port Tools（`rspcli.exe`）实现。
 
-    HHD 的驱动是 UMDF 2 用户态驱动、有正规签名，不受 2026-04 撤销
+    HHD 的驱动后端是 UMDF 2 用户态驱动、有正规签名，不受 2026-04 撤销
     交叉签名信任的策略影响，因此在 Secure Boot 开启、不按 F7 的机器上
     也能工作，`is_secure_boot_safe()` 恒为 True。
     """
 
     name = "hhd"
-    requires_elevation = True
 
     def __init__(
         self,
@@ -106,7 +110,7 @@ class HhdBackend(VirtualPortBackend):
         输出是「N local bridges configured on this computer:」加每对一行
         `COMx <-> COMy`。没有端口对时只有计数头，解析结果就是空列表。
         """
-        return self._parse_bridges(self._list_raw())
+        return self._parse_pairs(self._list_raw())
 
     def create(self, com_number: int | None = None) -> VirtualPort:
         """创建一对虚拟串口。
@@ -115,17 +119,21 @@ class HhdBackend(VirtualPortBackend):
         参数，由驱动自行分配。成功后复查 `-list` 拿到驱动实际给的名字。
         """
         rspcli = self._require_rspcli()
-        before = self._known_pairs()
+        before = self._snapshot()
 
         args = ["-create", "bridge"]
         if com_number is not None:
             args += ["--bridge-ports", f"{com_number},{com_number + 1}"]
         self._elevated(rspcli, args, action="创建虚拟串口对")
 
-        return self._locate_created(before, com_number)
+        try:
+            ports = self.list_ports()
+        except DriverError:
+            ports = []
+        return locate_created(ports, before, com_number, HhdBackend.name)
 
     def delete(self, port: VirtualPort) -> None:
-        """按端口号删除整对桥（`rspcli -delete N`，不是设备名）。
+        """按端口号删除整个虚拟串口对（`rspcli -delete N`，不是设备名）。
 
         先做一次非提权尝试：工具已提权时这一步就能拿到驱动真实报错
         （HRESULT + 原文）；未提权时它会失败在启动阶段，随后提权重试。
@@ -133,28 +141,15 @@ class HhdBackend(VirtualPortBackend):
         """
         rspcli = self._require_rspcli()
         number = self._port_number(port)
-        command = [rspcli, "-delete", number]
         attempts: list[str] = []
 
-        exit_code, output = self._run(command)
-        if exit_code == 0:
-            return
-        attempts.append(_describe_attempt("诊断", command, exit_code, output))
-
-        runner = self._run_elevated or run_elevated
-        exit_code, output = runner(command)
-        if exit_code == 0:
-            return
-        attempts.append(_describe_attempt("提权", command, exit_code, output))
-
-        if self._pair_is_gone(port):
-            return
-
-        raise DriverError(
-            "删除虚拟串口对失败，已尝试：\n" + "\n".join(attempts),
-            command=command,
-            exit_code=exit_code,
-            output="\n".join(attempts),
+        delete_with_fallback(
+            port,
+            [[rspcli, "-delete", number]],
+            run=self._run,
+            run_elevated=self._run_elevated or run_elevated,
+            pair_is_gone=lambda: self._pair_is_gone(port),
+            attempts=attempts,
         )
 
     def is_secure_boot_safe(self) -> bool:
@@ -206,14 +201,14 @@ class HhdBackend(VirtualPortBackend):
                 output=output,
             )
 
-    def _known_pairs(self) -> set[tuple[str, str]]:
+    def _snapshot(self) -> set[tuple[str, str]]:
         """当前端口对的快照，用来事后找出新建的那一对。
 
         列举失败时返回空集而不是抛异常：创建是主操作，观测失败不该
         让它看起来像没执行。
         """
         try:
-            return {(port.com_name, port.peer or "") for port in self.list_ports()}
+            return {(port.com_name, port.peer) for port in self.list_ports()}
         except DriverError:
             return set()
 
@@ -224,46 +219,15 @@ class HhdBackend(VirtualPortBackend):
         所以任一端仍在列表里都算没删掉。名字全空时保守地返回 False。
         复查本身失败也返回 False——不能因为看不到就说删成功了。
         """
-        names = {name for name in (port.com_name, port.peer) if name}
+        names = set(port.names)
         if not names:
             return False
         try:
             ports = self.list_ports()
         except DriverError:
             return False
-        present = {p.com_name for p in ports} | {p.peer for p in ports if p.peer}
+        present = {name for item in ports for name in item.names}
         return not (names & present)
-
-    def _locate_created(
-        self, before: set[tuple[str, str]], com_number: int | None
-    ) -> VirtualPort:
-        """复查列表，找出刚建出来的那一对。
-
-        列表复查失败或没发现新端口时都不算创建失败——驱动已经返回成功，
-        只是事后观测不到。此时按请求的编号如实报告。
-        """
-        try:
-            ports = self.list_ports()
-        except DriverError:
-            ports = []
-
-        new_ports = [
-            port
-            for port in ports
-            if (port.com_name, port.peer or "") not in before
-        ]
-        if new_ports:
-            return new_ports[-1]
-
-        if com_number is not None:
-            return VirtualPort(
-                com_name=f"COM{com_number}",
-                backend_name=HhdBackend.name,
-                peer=f"COM{com_number + 1}",
-            )
-        if ports:
-            return ports[-1]
-        return VirtualPort(com_name="", backend_name=HhdBackend.name)
 
     @staticmethod
     def _port_number(port: VirtualPort) -> str:
@@ -280,36 +244,28 @@ class HhdBackend(VirtualPortBackend):
             if match is not None:
                 return str(int(match.group(1)))
         raise DriverError(
-            "该端口对没有可删除的端口号",
+            "该虚拟串口对没有可删除的端口号",
             command=[],
             output=f"com_name={port.com_name!r} peer={port.peer!r}",
         )
 
     @staticmethod
-    def _parse_bridges(output: str) -> list[VirtualPort]:
-        """把 `-list bridge` 的输出解析成端口对列表。
+    def _parse_pairs(output: str) -> list[VirtualPort]:
+        """把 `-list bridge` 的输出解析成虚拟串口对列表。
 
         认不出的行直接跳过——驱动会混入计数头与本地化提示语，不该让整次
         列举失败。空输出与「0 local bridges」都得到空列表。
         """
         ports: list[VirtualPort] = []
         for line in output.splitlines():
-            match = _BRIDGE_LINE.match(line)
+            match = _PAIR_LINE.match(line)
             if match is None:
                 continue
             ports.append(
                 VirtualPort(
                     com_name=match.group(1).upper(),
-                    backend_name=HhdBackend.name,
                     peer=match.group(2).upper(),
+                    backend_name=HhdBackend.name,
                 )
             )
         return ports
-
-
-def _describe_attempt(
-    kind: str, command: list[str], exit_code: int, output: str
-) -> str:
-    """把一次失败的尝试写成人能读的一行，保留驱动原样输出。"""
-    detail = output.strip() or "(无输出)"
-    return f"[{kind}] {' '.join(command[1:])} -> 退出码 {exit_code}: {detail}"

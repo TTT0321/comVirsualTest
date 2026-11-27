@@ -18,6 +18,7 @@ import socket
 import sys
 import threading
 
+from remote_serial_tool.core.sockets import close_socket_quietly
 from remote_serial_tool.core.transport import Transport
 
 logger = logging.getLogger(__name__)
@@ -125,7 +126,7 @@ class TcpListener:
                 server.listen(LISTEN_BACKLOG)
                 server.settimeout(ACCEPT_POLL_SECONDS)
             except OSError as exc:
-                _close_socket_quietly(server)
+                close_socket_quietly(server)
                 raise TcpListenError(_listen_error_message(self.port, exc)) from exc
             self._server = server
             self._stopping.clear()
@@ -142,7 +143,7 @@ class TcpListener:
             self._stopping.set()
             self._waiting.notify_all()
 
-        _close_socket_quietly(server)
+        close_socket_quietly(server)
         for transport in [*accepted, *pending]:
             transport.close()
 
@@ -232,15 +233,6 @@ def _configure_reuse(server: socket.socket) -> None:
 
 
 _IS_WINDOWS = sys.platform == "win32"
-
-
-def _close_socket_quietly(sock: socket.socket | None) -> None:
-    if sock is None:
-        return
-    try:
-        sock.close()
-    except OSError:
-        logger.debug("关闭监听 socket 失败", exc_info=True)
 
 
 def _listen_error_message(port: int, exc: OSError) -> str:

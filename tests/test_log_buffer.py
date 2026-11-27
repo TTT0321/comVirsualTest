@@ -111,3 +111,17 @@ def test_buffer_stays_at_cap_after_fifty_thousand_lines():
     segments = buf.take_batch()
     assert segments[0].text.startswith("行10000\n")
     assert segments[-1].text.endswith("行59999")
+
+# ---- set_max_lines 不该把丢弃计数清零（spec-review C2） ----
+
+
+def test_restoring_dropped_keeps_the_running_total():
+    buf = LogBuffer(max_lines=3)
+
+    for n in range(5):
+        buf.append(Direction.SERIAL_TO_TCP, f"行{n}")
+    assert buf.dropped_lines == 2
+
+    buf.restore_dropped(buf.dropped_lines)
+
+    assert buf.dropped_lines == 2

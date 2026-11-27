@@ -10,15 +10,9 @@ from dataclasses import dataclass
 
 from remote_serial_tool.core.stats import TunnelStats
 from remote_serial_tool.core.tunnel import TunnelState
+from remote_serial_tool.ui.state_style import STATE_COLORS
 
-# 状态点与文字的配色：运行中绿、连接中/重试中黄、空闲灰
-STATE_COLORS = {
-    TunnelState.IDLE: "#8b949e",
-    TunnelState.CONNECTING: "#d29922",
-    TunnelState.RUNNING: "#3fb950",
-    TunnelState.RETRYING: "#d29922",
-}
-
+# 服务端的状态词。配色与客户端共用 STATE_COLORS。
 STATE_LABELS = {
     TunnelState.IDLE: "已停止",
     TunnelState.CONNECTING: "等待客户端连接",

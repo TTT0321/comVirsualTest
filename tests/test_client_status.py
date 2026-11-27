@@ -90,7 +90,7 @@ def test_the_status_text_is_the_state_word_plus_the_detail():
 # ---- 端口下拉框：只列可用的虚拟端口 ----
 
 PAIR = VirtualPort(com_name="COM10", peer="COM11", backend_name="hhd")
-LONELY = VirtualPort(com_name="COM5", backend_name="com0com")
+LONELY = VirtualPort(com_name="COM5", peer="", backend_name="com0com")
 
 
 def test_both_ends_of_a_pair_can_be_occupied():
@@ -114,12 +114,12 @@ def test_the_choice_label_names_both_ends():
     assert choices[0].label == "COM10（对端 COM11）"
 
 
-def test_a_port_without_a_peer_is_still_listed():
-    """com0com 的管道模式没有对端，仍应可选，只是提示里没有对端。"""
+def test_a_port_whose_peer_has_no_name_is_still_listed():
+    """一端还没分到 COM 名时仍可选，只是提示里没有对端。"""
     choices = occupy_choices([LONELY])
 
     assert [c.port for c in choices] == ["COM5"]
-    assert choices[0].peer is None
+    assert choices[0].peer == ""
     assert choices[0].label == "COM5"
 
 

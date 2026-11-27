@@ -10,17 +10,18 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QMessageBox,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -28,7 +29,8 @@ from PySide6.QtWidgets import (
 )
 
 from remote_serial_tool.config import Config
-from remote_serial_tool.core.observer import Direction, format_traffic_line
+from remote_serial_tool.core.logfile import default_log_name, write_log
+from remote_serial_tool.core.observer import Direction, DisplayMode
 from remote_serial_tool.core.serial_ports import (
     BAUDRATES,
     BYTESIZES,
@@ -47,6 +49,7 @@ from remote_serial_tool.core.server_service import ServerService
 from remote_serial_tool.core.stats import TunnelStats
 from remote_serial_tool.core.tcp_listener import TcpListenError
 from remote_serial_tool.core.tunnel import TunnelState
+from remote_serial_tool.ui.dialogs import warn_nonmodal
 from remote_serial_tool.ui.log_view import LogView
 from remote_serial_tool.ui.server_status import status_line
 
@@ -62,7 +65,6 @@ class _ServerSignals(QObject):
     traffic = Signal(object, float, bytes)  # (Direction, timestamp, data)
     state = Signal(object, object)  # (旧 TunnelState, 新 TunnelState)
     peer = Signal(str)
-    failure = Signal(str)
 
 
 class ServerTab(QWidget):
@@ -86,7 +88,6 @@ class ServerTab(QWidget):
         self._signals.traffic.connect(self._on_traffic)
         self._signals.state.connect(self._on_state)
         self._signals.peer.connect(self._on_peer)
-        self._signals.failure.connect(self._on_failure)
 
         self._build_ui()
         self._load_config()
@@ -172,6 +173,8 @@ class ServerTab(QWidget):
         self.log_view.setFont(mono)
         traffic_layout.addWidget(self.log_view, 1)
 
+        traffic_layout.addLayout(self._build_display_row(traffic_box))
+
         log_row = QHBoxLayout()
         log_row.addWidget(QLabel("行数上限:", traffic_box))
         self.max_lines_spin = QSpinBox(traffic_box)
@@ -183,10 +186,39 @@ class ServerTab(QWidget):
         self.clear_button = QPushButton("清空", traffic_box)
         self.clear_button.clicked.connect(self.log_view.clear_log)
         log_row.addWidget(self.clear_button)
+        self.save_button = QPushButton("保存日志", traffic_box)
+        self.save_button.clicked.connect(self.save_log)
+        log_row.addWidget(self.save_button)
         log_row.addStretch(1)
         traffic_layout.addLayout(log_row)
 
         outer.addWidget(traffic_box, 1)
+
+    def _build_display_row(self, parent: QWidget) -> QHBoxLayout:
+        """显示模式下拉框 + 两个方向的显示开关（spec 用户故事 19、20）。"""
+        row = QHBoxLayout()
+        row.addWidget(QLabel("显示模式:", parent))
+        self.mode_combo = QComboBox(parent)
+        for mode in DisplayMode:
+            self.mode_combo.addItem(mode.label, mode)
+        self.mode_combo.setCurrentIndex(
+            self.mode_combo.findData(self.log_view.display_mode)
+        )
+        self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+        row.addWidget(self.mode_combo)
+
+        self.show_serial_check = QCheckBox(Direction.SERIAL_TO_TCP.label, parent)
+        self.show_serial_check.setChecked(True)
+        self.show_serial_check.toggled.connect(self._on_direction_toggled)
+        row.addWidget(self.show_serial_check)
+
+        self.show_tcp_check = QCheckBox(Direction.TCP_TO_SERIAL.label, parent)
+        self.show_tcp_check.setChecked(True)
+        self.show_tcp_check.toggled.connect(self._on_direction_toggled)
+        row.addWidget(self.show_tcp_check)
+
+        row.addStretch(1)
+        return row
 
     def _default_service_factory(
         self,
@@ -281,7 +313,6 @@ class ServerTab(QWidget):
             on_state=self._signals.state.emit,
             on_traffic=self._signals.traffic.emit,
             on_peer=self._signals.peer.emit,
-            on_error=self._signals.failure.emit,
         )
         try:
             service.start()
@@ -339,7 +370,7 @@ class ServerTab(QWidget):
     # ---- 来自 worker 线程的信号槽 ----
 
     def _on_traffic(self, direction: Direction, timestamp: float, data: bytes) -> None:
-        self.log_view.append_line(direction, format_traffic_line(direction, timestamp, data))
+        self.log_view.append_traffic(direction, timestamp, data)
 
     def _on_state(self, old: TunnelState, new: TunnelState) -> None:
         self._update_status(new)
@@ -347,12 +378,55 @@ class ServerTab(QWidget):
     def _on_peer(self, peer: str) -> None:
         self._update_status(self._service.state if self._service else TunnelState.IDLE)
 
-    def _on_failure(self, message: str) -> None:
-        self._warn("服务端错误", message)
-
     def _on_max_lines_changed(self, value: int) -> None:
         self.config.max_log_lines = int(value)
         self.log_view.set_max_lines(int(value))
+
+    def _on_mode_changed(self, index: int) -> None:
+        mode = self.mode_combo.itemData(index)
+        if mode is not None:
+            self.log_view.set_display_mode(mode)
+
+    def _on_direction_toggled(self, _checked: bool) -> None:
+        self.log_view.set_direction_shown(
+            Direction.SERIAL_TO_TCP, self.show_serial_check.isChecked()
+        )
+        self.log_view.set_direction_shown(
+            Direction.TCP_TO_SERIAL, self.show_tcp_check.isChecked()
+        )
+
+    # ---- 保存日志 ----
+
+    def save_log(self) -> None:
+        """把流量区的内容写到一个文件（spec 用户故事 21）。
+
+        先 flush 再取文本，50ms 批量窗口里的行也算数。用户取消对话框时
+        什么也不做——取消不是失败，不该弹错误。
+        """
+        text = self.log_view.traffic_text()
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "保存流量日志",
+            str(Path.home() / default_log_name()),
+            "文本文件 (*.txt);;所有文件 (*)",
+        )
+        if not path:
+            return
+        try:
+            written = write_log(path, text)
+        except OSError as exc:
+            self._warn("保存日志失败", f"无法写入 {path}：{exc}")
+            return
+        self._set_status_message(f"已保存日志到 {written}")
+
+    def _set_status_message(self, message: str) -> None:
+        """把一句话放到状态行上，不改变状态词与配色。"""
+        line = status_line(
+            self._service.state if self._service is not None else TunnelState.IDLE,
+            port=self._service.bound_port if self._service is not None else 0,
+            stats=self._service.stats() if self._service is not None else TunnelStats(),
+        )
+        self.status_label.setText(f"● {line.text()}    {message}")
 
     # ---- 状态栏 ----
 
@@ -374,14 +448,7 @@ class ServerTab(QWidget):
     # ---- 提示 ----
 
     def _warn(self, title: str, message: str) -> None:
-        """错误提示。非模态弹窗，避免挡住用户继续操作。"""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle(title)
-        box.setText(message)
-        box.setStandardButtons(QMessageBox.StandardButton.Ok)
-        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        box.open()
+        warn_nonmodal(self, title, message)
 
     # ---- 关闭 ----
 

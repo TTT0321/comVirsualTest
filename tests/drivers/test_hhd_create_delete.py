@@ -146,7 +146,7 @@ def test_delete_accepts_a_bare_number_in_the_port_name(rspcli):
     elevated = FakeRunner()
 
     make_backend(runner, elevated, rspcli).delete(
-        VirtualPort(com_name="12", backend_name="hhd")
+        VirtualPort(com_name="12", peer="13", backend_name="hhd")
     )
 
     assert runner.commands == [[rspcli, "-delete", "12"]]
@@ -209,7 +209,7 @@ def test_delete_reports_a_pair_with_nothing_to_identify_it(rspcli):
 
     with pytest.raises(DriverError) as caught:
         make_backend(runner, elevated, rspcli).delete(
-            VirtualPort(com_name="", backend_name="hhd")
+            VirtualPort(com_name="", peer="", backend_name="hhd")
         )
 
     assert runner.commands == []

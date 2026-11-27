@@ -1,7 +1,7 @@
 """探测已安装的驱动后端。
 
 只做「装没装、路径在哪」的判断，不创建端口。UI 用它决定默认选哪个
-后端，以及驱动路径输入框里预填什么。
+后端、哪些后端不可用，以及后端路径输入框里预填什么（spec 用户故事 8）。
 
 HHD 是交付后端（用户态驱动，免 F7），com0com 只是开发期兜底，所以
 候选顺序与 `available_backends()` 的返回顺序都把 HHD 排在前面。
@@ -100,7 +100,7 @@ def find_rspcli(explicit: str = "") -> str:
     return ""
 
 
-def find_driver_path(name: str, explicit: str = "") -> str:
+def find_backend_path(name: str, explicit: str = "") -> str:
     """按后端名找它的可执行文件。未知名字返回空串。"""
     if name == HhdBackend.name:
         return find_rspcli(explicit)
@@ -111,7 +111,7 @@ def find_driver_path(name: str, explicit: str = "") -> str:
 
 def make_backend(
     name: str,
-    driver_path: str = "",
+    backend_path: str = "",
     *,
     runner=None,
     elevated_runner=None,
@@ -120,17 +120,17 @@ def make_backend(
 
     显式给的路径无效时回落到自动探测——用户换了安装目录不必先清空
     配置里的旧路径。未知名字抛 ValueError，让配置错误立刻暴露而不是
-    悄悄回落到别的驱动。
+    悄悄回落到别的后端。
     """
     if name == HhdBackend.name:
         return HhdBackend(
-            find_rspcli(driver_path),
+            find_rspcli(backend_path),
             runner=runner,
             elevated_runner=elevated_runner,
         )
     if name == Com0comBackend.name:
         return Com0comBackend(
-            find_setupc(driver_path),
+            find_setupc(backend_path),
             runner=runner,
             elevated_runner=elevated_runner,
         )
@@ -147,6 +147,11 @@ def available_backends() -> list[VirtualPortBackend]:
     if com0com.probe():
         backends.append(com0com)
     return backends
+
+
+def installed_backend_names() -> set[str]:
+    """本机已安装的后端名集合。UI 用它把不可用的后端标出来。"""
+    return {backend.name for backend in available_backends()}
 
 
 def default_backend_name() -> str:

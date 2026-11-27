@@ -23,7 +23,6 @@ from remote_serial_tool.core.client_service import ClientService
 from remote_serial_tool.core.injection import (
     InjectionError,
     InjectionTarget,
-    reply_direction,
 )
 from remote_serial_tool.core.observer import Direction
 from remote_serial_tool.core.serial_ports import SerialSettings
@@ -252,12 +251,7 @@ def test_an_unknown_target_is_refused(service_harness: ServiceHarness):
         service_harness.service.inject("nowhere", b"\x01")
 
 
-# ---- 目标与方向的对应关系（界面用它取回送计数） ----
-
-
-def test_each_target_has_its_own_reply_direction():
-    assert reply_direction(InjectionTarget.TUNNEL) is Direction.TCP_TO_SERIAL
-    assert reply_direction(InjectionTarget.SERIAL) is Direction.SERIAL_TO_TCP
+# ---- 目标的标签 ----
 
 
 def test_target_labels_are_the_ones_the_ui_shows():

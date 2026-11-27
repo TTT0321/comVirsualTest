@@ -14,19 +14,15 @@ from remote_serial_tool.drivers.base import (
     Runner,
     VirtualPort,
     VirtualPortBackend,
+    delete_with_fallback,
     executable_exists,
+    locate_created,
     run_subprocess,
 )
 from remote_serial_tool.drivers.elevation import run_elevated
 
-# 设备名形如 CNCA0 / CNCB12，后面跟零个或多个 Key=Value 选项
+# 驱动设备名形如 CNCA0 / CNCB12，后面跟零个或多个 Key=Value 选项
 _DEVICE_LINE = re.compile(r"^(CNC[AB])(\d+)$", re.IGNORECASE)
-
-
-def _describe_attempt(kind: str, command: list[str], exit_code: int, output: str) -> str:
-    """把一次失败的尝试写成人能读的一行，保留驱动原样输出。"""
-    detail = output.strip() or "(无输出)"
-    return f"[{kind}] {' '.join(command[1:])} -> 退出码 {exit_code}: {detail}"
 
 
 class Com0comBackend(VirtualPortBackend):
@@ -37,7 +33,6 @@ class Com0comBackend(VirtualPortBackend):
     """
 
     name = "com0com"
-    requires_elevation = True
 
     def __init__(
         self,
@@ -69,17 +64,21 @@ class Com0comBackend(VirtualPortBackend):
         端口名——驱动可能拒绝指定编号而另选，以它说的为准。
         """
         setupc = self._require_setupc()
-        before = self._device_ids(self._list_raw())
+        before = self._snapshot()
 
         args = ["install"]
         if com_number is not None:
             args += [f"PortName=COM{com_number}", f"PortName=COM{com_number + 1}"]
         self._elevated(setupc, args, action="创建虚拟串口对")
 
-        return self._locate_created(before, com_number)
+        try:
+            ports = self.list_ports()
+        except DriverError:
+            ports = []
+        return locate_created(ports, before, com_number, Com0comBackend.name)
 
     def delete(self, port: VirtualPort) -> None:
-        """删除端口对，按三语法兜底。
+        """删除虚拟串口对，按三语法兜底。
 
         1. 非提权诊断运行，直接拿到驱动真实报错（语法错误 / 占用 / 权限）
         2. 逐个提权重试——每步都可能弹 UAC
@@ -91,31 +90,13 @@ class Com0comBackend(VirtualPortBackend):
         targets = self._delete_targets(port)
         attempts: list[str] = []
 
-        for target in targets:
-            command = [setupc, "remove", target]
-            exit_code, output = self._run(command)
-            if exit_code == 0:
-                return
-            attempts.append(_describe_attempt("诊断", command, exit_code, output))
-
-        runner = self._run_elevated or run_elevated
-        last_exit = 1
-        for target in targets:
-            command = [setupc, "remove", target]
-            exit_code, output = runner(command)
-            if exit_code == 0:
-                return
-            last_exit = exit_code
-            attempts.append(_describe_attempt("提权", command, exit_code, output))
-
-        if self._pair_is_gone(port):
-            return
-
-        raise DriverError(
-            "删除虚拟串口对失败，已尝试：\n" + "\n".join(attempts),
-            command=[setupc, "remove", targets[-1]],
-            exit_code=last_exit,
-            output="\n".join(attempts),
+        delete_with_fallback(
+            port,
+            [[setupc, "remove", target] for target in targets],
+            run=self._run,
+            run_elevated=self._run_elevated or run_elevated,
+            pair_is_gone=lambda: self._pair_is_gone(port),
+            attempts=attempts,
         )
 
     def is_secure_boot_safe(self) -> bool:
@@ -158,9 +139,16 @@ class Com0comBackend(VirtualPortBackend):
                 output=output,
             )
 
-    @staticmethod
-    def _device_ids(output: str) -> set[str]:
-        return set(Com0comBackend._parse_devices(output))
+    def _snapshot(self) -> set[tuple[str, str]]:
+        """当前端口对的快照，用来事后找出新建的那一对。
+
+        列举失败时返回空集而不是抛异常：创建是主操作，观测失败不该
+        让它看起来像没执行。
+        """
+        try:
+            return {(port.com_name, port.peer) for port in self.list_ports()}
+        except DriverError:
+            return set()
 
     @staticmethod
     def _delete_targets(port: VirtualPort) -> list[str]:
@@ -171,7 +159,7 @@ class Com0comBackend(VirtualPortBackend):
         targets.extend(port.device_ids)
         if not targets:
             raise DriverError(
-                "该端口对没有可删除的端口名或设备名",
+                "该虚拟串口对没有可删除的端口名或驱动设备名",
                 command=[],
                 output=f"com_name={port.com_name!r} device_ids={port.device_ids!r}",
             )
@@ -194,34 +182,9 @@ class Com0comBackend(VirtualPortBackend):
             return port.com_name not in devices.values()
         return False
 
-    def _locate_created(self, before: set[str], com_number: int | None) -> VirtualPort:
-        """复查列表，找出刚建出来的那一对。
-
-        列表复查失败或没发现新设备时都不算创建失败——驱动已经返回成功，
-        只是事后观测不到。此时按请求的编号如实报告。
-        """
-        try:
-            ports = self._pair_ports(self._parse_devices(self._list_raw()))
-        except DriverError:
-            ports = []
-
-        new_ports = [port for port in ports if not set(port.device_ids) & before]
-        if new_ports:
-            return new_ports[-1]
-
-        if com_number is not None:
-            return VirtualPort(
-                com_name=f"COM{com_number}",
-                backend_name=Com0comBackend.name,
-                peer=f"COM{com_number + 1}",
-            )
-        if ports:
-            return ports[-1]
-        return VirtualPort(com_name="", backend_name=Com0comBackend.name)
-
     @staticmethod
     def _parse_devices(output: str) -> dict[str, str | None]:
-        """把输出解析成 {设备名大写: COM 名或 None}。
+        """把输出解析成 {驱动设备名大写: COM 名或 None}。
 
         无法识别的行直接跳过——驱动的输出里混进提示文字时不该让整次
         列举失败。`PortName=-` 与空值都表示未分配。
@@ -245,9 +208,11 @@ class Com0comBackend(VirtualPortBackend):
 
     @staticmethod
     def _pair_ports(devices: dict[str, str | None]) -> list[VirtualPort]:
-        """按后缀数字把 CNCA<n> 与 CNCB<n> 配成对。
+        """按后缀数字把 CNCA<n> 与 CNCB<n> 配成一对。
 
         只保留至少一端有 COM 名的对；两端都未分配的对用户没有意义。
+        一端未分配时 peer 是空串而不是 None——单口形态在 ADR-0002 里
+        已被否决，抽象层不表示它。
         """
         ports: list[VirtualPort] = []
         for device in sorted(devices):
@@ -260,11 +225,14 @@ class Com0comBackend(VirtualPortBackend):
             peer = devices[peer_device]
             if com_name is None and peer is None:
                 continue
+            # 只有对端有名字时，把它当作工具面向用户的端口名，对端留空。
+            if com_name is None:
+                com_name, peer = peer, None
             ports.append(
                 VirtualPort(
-                    com_name=com_name or peer or "",
+                    com_name=com_name or "",
+                    peer=peer or "",
                     backend_name=Com0comBackend.name,
-                    peer=peer if com_name is not None else None,
                     device_ids=(device, peer_device),
                 )
             )

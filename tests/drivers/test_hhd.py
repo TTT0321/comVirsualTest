@@ -168,7 +168,7 @@ def test_backend_reports_its_identity():
     backend = HhdBackend(RSPCLI, runner=FakeRunner())
 
     assert backend.name == "hhd"
-    assert backend.requires_elevation is True
+    assert backend.is_secure_boot_safe() is True
     assert backend.is_secure_boot_safe() is True
 
 

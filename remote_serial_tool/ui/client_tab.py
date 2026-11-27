@@ -1,15 +1,19 @@
 """客户端 Tab（本地电脑）：管理虚拟串口对，连接远程 TCP，旁观流量，注入命令。
 
-票 4 建了虚拟串口管理（选择驱动后端、创建/删除端口对、原样展示驱动报错），
-票 6 在它上面加了「远程连接」与「流量」，本票加「注入」：
+票 4 建了虚拟串口管理（选择驱动后端、创建/删除虚拟串口对、原样展示
+驱动报错），票 6 在它上面加了「远程连接」与「流量」，本票加「注入」：
 
-- 端口下拉框只列已创建的虚拟端口，并标出对端——用户要知道该把哪个 COM 名
-  交给第三方程序；
+- 端口下拉框只列已创建的虚拟串口对，并标出对端——用户要知道该把哪个
+  COM 名交给第三方程序；
 - 工具占用选中的那一端，把 TCP 与它双向中继；
 - 状态行显示 空闲/连接中/运行中/重连中、远程地址与双向字节计数；
-- 流量区复用 LogView，带时间戳与方向标记；
+- 流量区复用 LogView，带时间戳与方向标记，支持 ASCII / HEX / HEX+ASCII
+  三种显示模式、两个方向的独立开关，以及把日志保存到文件；
 - 注入区可以往隧道（TCP 侧，第三方程序看不到）或虚拟串口（第三方程序
   会读到）写字节，支持 ASCII/HEX 与定时重复。
+
+后端自动检测（spec 用户故事 8）：启动时按本机实际安装情况选默认后端，
+下拉框里把没装的后端标出来，而不是假装两个都能用。
 
 线程边界：worker 线程绝不碰 widget。ClientService 的回调可能来自连接线程
 或隧道中继线程，因此一律先转成 Qt 信号（AutoConnection 跨线程时自动变
@@ -19,10 +23,12 @@ QueuedConnection），槽函数再动界面。注入的 RX 计数走的就是这
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -41,23 +47,28 @@ from PySide6.QtWidgets import (
 
 from remote_serial_tool.config import Config
 from remote_serial_tool.core.client_service import ClientService
-from remote_serial_tool.core.observer import Direction, format_traffic_line
+from remote_serial_tool.core.logfile import default_log_name, write_log
+from remote_serial_tool.core.observer import Direction, DisplayMode
 from remote_serial_tool.core.serial_ports import SerialPortError, SerialSettings
 from remote_serial_tool.core.stats import TunnelStats
 from remote_serial_tool.core.tunnel import TunnelState
 from remote_serial_tool.drivers.base import DriverError, VirtualPort, VirtualPortBackend
 from remote_serial_tool.drivers.detect import (
     BACKEND_NAMES,
+    default_backend_name,
     describe_install_hint,
-    find_driver_path,
+    find_backend_path,
+    installed_backend_names,
     make_backend,
 )
 from remote_serial_tool.ui.client_status import (
     OccupyChoice,
     choose_occupancy,
     occupy_choices,
+    port_label,
     status_line,
 )
+from remote_serial_tool.ui.dialogs import warn_nonmodal
 from remote_serial_tool.ui.inject_panel import InjectPanel
 from remote_serial_tool.ui.log_view import LogView
 
@@ -67,11 +78,18 @@ logger = logging.getLogger(__name__)
 # com0com 只是开发期兜底，所以 HHD 在前。
 BACKEND_LABELS = {"hhd": "HHD", "com0com": "com0com"}
 
+# 交付后端。配置里的后端名不合法时退到它。
+HHD_BACKEND_NAME = "hhd"
+
 # 每个后端的可执行文件不同名，输入框的标签跟着后端走。
 PATH_LABELS = {"hhd": "rspcli.exe:", "com0com": "setupc.exe:"}
 
+# 没装的后端在下拉框里这样标出来，用户一眼看出「这个选不了」而不是
+# 选了之后才发现点创建会失败。
+UNAVAILABLE_SUFFIX = "（未安装）"
+
 SECURE_BOOT_WARNING = (
-    "⚠ 当前使用 {backend}，该驱动未签名，需要系统处于 FLIGHTSIGNING "
+    "⚠ 当前使用 {backend}，该驱动后端未签名，需要系统处于 FLIGHTSIGNING "
     "或每次开机按 F7。交付环境请改用 HHD。"
 )
 
@@ -114,6 +132,11 @@ class ClientTab(QWidget):
         self._ports: list[VirtualPort] = []
         # 每个后端各自记住自己的路径，切走再切回来不会丢，也不会串台
         self._paths: dict[str, str] = {}
+        # 本机已安装的后端（spec 用户故事 8）。显式注入后端时不探测——
+        # 测试与自检脚本用的是假后端，本机装没装与之无关。
+        self._installed: set[str] = (
+            set(BACKEND_NAMES) if backend is not None else installed_backend_names()
+        )
         self._occupy_choices: list[OccupyChoice] = []
         self._service_factory = service_factory or self._default_service_factory
         self._service: ClientService | None = None
@@ -123,7 +146,6 @@ class ClientTab(QWidget):
         self._signals = _ClientSignals(self)
         self._signals.traffic.connect(self._on_traffic)
         self._signals.state.connect(self._on_state)
-        self._signals.failure.connect(self._on_failure)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self._build_driver_group())
@@ -161,22 +183,22 @@ class ClientTab(QWidget):
 
         self.backend_combo = QComboBox(group)
         for name in BACKEND_NAMES:
-            self.backend_combo.addItem(BACKEND_LABELS.get(name, name), name)
-        self._select_backend(self.config.backend)
+            self.backend_combo.addItem(self._backend_label(name), name)
+        self._select_backend(self._initial_backend_name())
         self.backend_combo.currentIndexChanged.connect(self._on_backend_changed)
         row.addWidget(self.backend_combo)
 
         self.path_label = QLabel(PATH_LABELS["hhd"], group)
         row.addWidget(self.path_label)
 
-        self._paths[self._current_backend_name()] = self.config.driver_path
-        self.path_edit = QLineEdit(self.config.driver_path, group)
+        self._paths[self._current_backend_name()] = self.config.backend_path
+        self.path_edit = QLineEdit(self.config.backend_path, group)
         self.path_edit.setPlaceholderText("留空则自动探测")
         self.path_edit.textEdited.connect(self._remember_path)
         row.addWidget(self.path_edit, 1)
 
         self.browse_button = QPushButton("浏览…", group)
-        self.browse_button.clicked.connect(self._browse_for_driver)
+        self.browse_button.clicked.connect(self._browse_for_backend)
         row.addWidget(self.browse_button)
 
         self.probe_button = QPushButton("检测", group)
@@ -287,6 +309,8 @@ class ClientTab(QWidget):
         self.log_view.setFont(mono)
         layout.addWidget(self.log_view, 1)
 
+        layout.addLayout(self._build_display_row(group))
+
         row = QHBoxLayout()
         row.addWidget(QLabel("行数上限:", group))
         self.max_lines_spin = QSpinBox(group)
@@ -299,9 +323,39 @@ class ClientTab(QWidget):
         self.clear_button = QPushButton("清空", group)
         self.clear_button.clicked.connect(self.log_view.clear_log)
         row.addWidget(self.clear_button)
+
+        self.save_button = QPushButton("保存日志", group)
+        self.save_button.clicked.connect(self.save_log)
+        row.addWidget(self.save_button)
         row.addStretch(1)
         layout.addLayout(row)
         return group
+
+    def _build_display_row(self, parent: QWidget) -> QHBoxLayout:
+        """显示模式下拉框 + 两个方向的显示开关（spec 用户故事 19、20）。"""
+        row = QHBoxLayout()
+        row.addWidget(QLabel("显示模式:", parent))
+        self.mode_combo = QComboBox(parent)
+        for mode in DisplayMode:
+            self.mode_combo.addItem(mode.label, mode)
+        self.mode_combo.setCurrentIndex(
+            self.mode_combo.findData(self.log_view.display_mode)
+        )
+        self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
+        row.addWidget(self.mode_combo)
+
+        self.show_serial_check = QCheckBox(Direction.SERIAL_TO_TCP.label, parent)
+        self.show_serial_check.setChecked(True)
+        self.show_serial_check.toggled.connect(self._on_direction_toggled)
+        row.addWidget(self.show_serial_check)
+
+        self.show_tcp_check = QCheckBox(Direction.TCP_TO_SERIAL.label, parent)
+        self.show_tcp_check.setChecked(True)
+        self.show_tcp_check.toggled.connect(self._on_direction_toggled)
+        row.addWidget(self.show_tcp_check)
+
+        row.addStretch(1)
+        return row
 
     def _default_service_factory(
         self,
@@ -316,6 +370,31 @@ class ClientTab(QWidget):
 
     def _current_backend_name(self) -> str:
         return self.backend_combo.currentData() or self.config.backend
+
+    def _backend_label(self, name: str) -> str:
+        """下拉框里的一项。没装的后端标注出来（spec 用户故事 8）。
+
+        只标注、不禁用：路径可以手填，用户也可能正准备装——禁用会让
+        「先填路径再检测」这条路走不通。
+        """
+        label = BACKEND_LABELS.get(name, name)
+        if name not in self._installed:
+            label += UNAVAILABLE_SUFFIX
+        return label
+
+    def _initial_backend_name(self) -> str:
+        """启动时选哪个后端。
+
+        配置里存的后端优先（用户上次的选择），但它在配置里已不合法、或者
+        本机确实一个后端都没装时，退到自动检测的结果。不因为「配置的那个
+        没装」就换掉：路径可以手填，用户也可能正准备装。
+        """
+        configured = self.config.backend
+        if configured in BACKEND_NAMES:
+            return configured
+        if self._installed:
+            return default_backend_name()
+        return HHD_BACKEND_NAME
 
     @property
     def backend(self) -> VirtualPortBackend:
@@ -349,7 +428,7 @@ class ClientTab(QWidget):
 
     def _update_path_label(self) -> None:
         name = self._current_backend_name()
-        self.path_label.setText(PATH_LABELS.get(name, "驱动路径:"))
+        self.path_label.setText(PATH_LABELS.get(name, "驱动后端路径:"))
 
     def _invalidate_backend(self) -> None:
         self._backend = None
@@ -370,10 +449,10 @@ class ClientTab(QWidget):
 
     # ---- 动作 ----
 
-    def _browse_for_driver(self) -> None:
+    def _browse_for_backend(self) -> None:
         name = self._current_backend_name()
         path, _ = QFileDialog.getOpenFileName(
-            self, f"选择 {PATH_LABELS.get(name, '驱动')} 可执行文件",
+            self, f"选择 {PATH_LABELS.get(name, '驱动后端')} 可执行文件",
             self.path_edit.text(), "可执行文件 (*.exe)"
         )
         if path:
@@ -388,12 +467,22 @@ class ClientTab(QWidget):
             self._show_error("无法构造驱动后端", str(exc))
             return
         if installed:
-            self._show_info("驱动可用", f"已找到 {self.backend.name}。")
+            self._installed.add(self._current_backend_name())
+            self._refresh_backend_labels()
+            self._show_info("驱动后端可用", f"已找到 {self.backend.name}。")
             self.refresh_ports()
         else:
             self._show_error(
-                "驱动不可用", describe_install_hint(self._current_backend_name())
+                "驱动后端不可用", describe_install_hint(self._current_backend_name())
             )
+
+    def _refresh_backend_labels(self) -> None:
+        """按最新探测结果重写下拉框文字，保持当前选择不变。"""
+        current = self._current_backend_name()
+        for index in range(self.backend_combo.count()):
+            name = self.backend_combo.itemData(index)
+            self.backend_combo.setItemText(index, self._backend_label(name))
+        self._select_backend(current)
 
     def refresh_ports(self) -> None:
         """重新列举端口对。列举失败不弹窗——它每次构造都会跑一次。
@@ -416,10 +505,7 @@ class ClientTab(QWidget):
     def _render_ports(self) -> None:
         self.port_list.clear()
         for port in self._ports:
-            label = port.com_name or "(未命名)"
-            if port.peer:
-                label += f"  ↔  {port.peer}"
-            item = QListWidgetItem(label, self.port_list)
+            item = QListWidgetItem(port_label(port), self.port_list)
             item.setData(Qt.ItemDataRole.UserRole, port)
         self.delete_button.setEnabled(bool(self._ports))
 
@@ -435,7 +521,7 @@ class ClientTab(QWidget):
         index = self.occupy_combo.findData(wanted) if wanted else -1
         if index >= 0:
             self.occupy_combo.setCurrentIndex(index)
-        # 没有虚拟端口就没法占用——连接按钮必须灰掉，否则点了只会报错
+        # 没有虚拟串口对就没法占用——连接按钮必须灰掉，否则点了只会报错
         self.connect_button.setEnabled(bool(self._occupy_choices) and not self.is_running)
 
     def selected_occupy_port(self) -> str:
@@ -463,7 +549,7 @@ class ClientTab(QWidget):
             self._show_error("无法构造驱动后端", str(exc))
             return
 
-        self._show_info("已创建", f"虚拟串口对: {port.com_name} ↔ {port.peer or '?'}")
+        self._show_info("已创建", f"虚拟串口对: {port_label(port)}")
         self.refresh_ports()
 
     def _on_delete(self) -> None:
@@ -476,13 +562,13 @@ class ClientTab(QWidget):
             self._show_error("删除虚拟串口对失败", str(exc))
             return
 
-        self._show_info("已删除", f"虚拟串口对: {port.com_name}")
+        self._show_info("已删除", f"虚拟串口对: {port_label(port)}")
         self.refresh_ports()
 
     # ---- 连接 ----
 
     def connect_remote(self) -> bool:
-        """连接远程端并占用选中的虚拟端口。成功返回 True。
+        """连接服务端并占用选中的虚拟串口对。成功返回 True。
 
         失败一律以状态行说明，不抛给 Qt 事件循环。
         """
@@ -521,7 +607,6 @@ class ClientTab(QWidget):
             port,
             on_state=self._signals.state.emit,
             on_traffic=self._signals.traffic.emit,
-            on_error=self._signals.failure.emit,
         )
         try:
             service.start()
@@ -530,9 +615,9 @@ class ClientTab(QWidget):
             self._warn("虚拟串口无法打开", str(exc))
             return False
         except Exception as exc:  # 兜底：绝不让异常穿透到 Qt 事件循环
-            logger.exception("连接远程端时出现未预期的错误")
+            logger.exception("连接服务端时出现未预期的错误")
             self._set_status_message(f"连接失败：{exc}")
-            self._warn("无法连接", f"连接远程端失败：{exc}")
+            self._warn("无法连接", f"连接服务端失败：{exc}")
             return False
 
         self._service = service
@@ -588,20 +673,54 @@ class ClientTab(QWidget):
     # ---- 来自 worker 线程的信号槽 ----
 
     def _on_traffic(self, direction: Direction, timestamp: float, data: bytes) -> None:
-        self.log_view.append_line(direction, format_traffic_line(direction, timestamp, data))
+        self.log_view.append_traffic(direction, timestamp, data)
         # 注入的 RX 计数来自同一条旁观流：回应是连续字节流，按方向归到
-        # 对应目标的格子里（见 injection.reply_direction）。
+        # 对应目标的格子里（见 injection._target_for_direction）。
         self.inject_panel.record_traffic(direction, data)
 
     def _on_state(self, old: TunnelState, new: TunnelState) -> None:
         self._update_status(new)
 
-    def _on_failure(self, message: str) -> None:
-        self._set_status_message(message)
-
     def _on_max_lines_changed(self, value: int) -> None:
         self.config.max_log_lines = int(value)
         self.log_view.set_max_lines(int(value))
+
+    def _on_mode_changed(self, index: int) -> None:
+        mode = self.mode_combo.itemData(index)
+        if mode is not None:
+            self.log_view.set_display_mode(mode)
+
+    def _on_direction_toggled(self, _checked: bool) -> None:
+        self.log_view.set_direction_shown(
+            Direction.SERIAL_TO_TCP, self.show_serial_check.isChecked()
+        )
+        self.log_view.set_direction_shown(
+            Direction.TCP_TO_SERIAL, self.show_tcp_check.isChecked()
+        )
+
+    # ---- 保存日志 ----
+
+    def save_log(self) -> None:
+        """把流量区的内容写到一个文件（spec 用户故事 21）。
+
+        先 flush 再取文本，50ms 批量窗口里的行也算数。用户取消对话框时
+        什么也不做——取消不是失败，不该弹错误。
+        """
+        text = self.log_view.traffic_text()
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "保存流量日志",
+            str(Path.home() / default_log_name()),
+            "文本文件 (*.txt);;所有文件 (*)",
+        )
+        if not path:
+            return
+        try:
+            written = write_log(path, text)
+        except OSError as exc:
+            self._warn("保存日志失败", f"无法写入 {path}：{exc}")
+            return
+        self.status_label.setText(f"已保存日志到 {written}")
 
     # ---- 状态栏 ----
 
@@ -636,14 +755,7 @@ class ClientTab(QWidget):
         QMessageBox.critical(self, title, text)
 
     def _warn(self, title: str, message: str) -> None:
-        """错误提示。非模态弹窗，避免挡住用户继续操作。"""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle(title)
-        box.setText(message)
-        box.setStandardButtons(QMessageBox.StandardButton.Ok)
-        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        box.open()
+        warn_nonmodal(self, title, message)
 
     # ---- 配置 ----
 
@@ -655,16 +767,16 @@ class ClientTab(QWidget):
     def sync_config(self) -> None:
         """把界面上的选择写回配置对象（由主窗口在关闭时保存）。"""
         self.config.backend = self._current_backend_name()
-        self.config.driver_path = self.path_edit.text().strip()
+        self.config.backend_path = self.path_edit.text().strip()
         self.config.remote_host = self.host_edit.text().strip()
         try:
             self.config.remote_port = int(self.remote_port_edit.text().strip())
         except ValueError:
             pass
 
-    def resolved_driver_path(self) -> str:
+    def resolved_backend_path(self) -> str:
         """当前后端实际会用的可执行文件路径，供状态提示使用。"""
-        return find_driver_path(
+        return find_backend_path(
             self._current_backend_name(), self.path_edit.text().strip()
         )
 

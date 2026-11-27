@@ -52,7 +52,7 @@ class TunnelWriteError(Exception):
     """此刻无法向 B 侧写入。消息面向用户，直接显示在状态行上。
 
     三种情形：隧道没启动、没有 B 侧可用（连接中/重连中）、写出去失败。
-    它们对用户的含义相同——这一次注入没有送到远程端。
+    它们对用户的含义相同——这一次注入没有送到服务端。
     """
 
 
@@ -83,7 +83,6 @@ class Tunnel:
         scheduler: Scheduler | None = None,
         on_state: StateCallback | None = None,
         on_traffic: TrafficCallback | None = None,
-        retry_interval: float = RETRY_INTERVAL_SECONDS,
     ) -> None:
         self._a = a
         self._open_b = open_b
@@ -91,7 +90,6 @@ class Tunnel:
         self._schedule = scheduler or _default_scheduler
         self._on_state = on_state
         self._on_traffic = on_traffic
-        self._retry_interval = retry_interval
 
         self._state = TunnelState.IDLE
         self._lock = threading.RLock()
@@ -137,7 +135,7 @@ class Tunnel:
             stopping = self._stopping.is_set()
             state = self._state
         if stopping or state is TunnelState.IDLE:
-            raise TunnelWriteError("隧道未启动，无法注入。请先连接远程端。")
+            raise TunnelWriteError("隧道未启动，无法注入。请先连接服务端。")
         if b is None:
             raise TunnelWriteError(
                 "TCP 侧当前没有连接（正在重连），无法注入到隧道。"
@@ -146,7 +144,7 @@ class Tunnel:
             b.write(data)
         except Exception as exc:
             logger.debug("注入到 B 侧失败：%s", exc)
-            raise TunnelWriteError(f"写入远程端失败：{exc}") from exc
+            raise TunnelWriteError(f"写入服务端失败：{exc}") from exc
         return len(data)
 
     def _set_state(self, new: TunnelState) -> None:
@@ -342,7 +340,7 @@ class Tunnel:
         with self._lock:
             if self._stopping.is_set():
                 return
-            self._retry_handle = self._schedule(self._retry_interval, self._retry)
+            self._retry_handle = self._schedule(RETRY_INTERVAL_SECONDS, self._retry)
 
     def _retry(self) -> None:
         """重连回调：由调度器在 3 秒后触发，失败会再排一次，无限。"""

@@ -12,17 +12,11 @@ from dataclasses import dataclass
 from remote_serial_tool.core.stats import TunnelStats
 from remote_serial_tool.core.tunnel import TunnelState
 from remote_serial_tool.drivers.base import VirtualPort
+from remote_serial_tool.ui.state_style import STATE_COLORS
 
-# 客户端的状态词与配色。与服务端的区别在于「空闲」是「未连接」而不是
+# 客户端的状态词。与服务端的区别在于「空闲」是「未连接」而不是
 # 「已停止」，重连中要明确告诉用户「虚拟串口仍保持打开」——那正是用户
-# 此刻最担心的事。
-STATE_COLORS = {
-    TunnelState.IDLE: "#8b949e",
-    TunnelState.CONNECTING: "#d29922",
-    TunnelState.RUNNING: "#3fb950",
-    TunnelState.RETRYING: "#d29922",
-}
-
+# 此刻最担心的事。配色与服务端共用 STATE_COLORS。
 STATE_LABELS = {
     TunnelState.IDLE: "空闲",
     TunnelState.CONNECTING: "连接中",
@@ -53,7 +47,7 @@ def status_line(
     """状态栏：`●运行中  远程:192.168.1.100:8888  占用:COM10  串口收:0 TCP收:0`。
 
     方向词从第三方程序的视角取：`串口收` 是第三方程序发出去、经虚拟串口
-    进隧道的字节，`TCP收` 是远程端发回来、经虚拟串口交给第三方程序的字节。
+    进隧道的字节，`TCP收` 是服务端发回来、经虚拟串口交给第三方程序的字节。
     """
     counts = stats if stats is not None else TunnelStats()
     parts: list[str] = []
@@ -82,12 +76,23 @@ class OccupyChoice:
     """端口下拉框里的一项：工具占这一端，对端留给第三方程序。"""
 
     port: str
-    peer: str | None
+    peer: str
     backend_name: str = ""
 
     @property
     def label(self) -> str:
         return f"{self.port}（对端 {self.peer}）" if self.peer else self.port
+
+
+def port_label(port: VirtualPort) -> str:
+    """虚拟串口对在列表里的一行文字：`COM5  ↔  COM6`。
+
+    两端都列出来：用户要同时知道占用哪一端、该把哪一端交给第三方程序。
+    只有一端有名字时就不加箭头，免得出现 `COM5  ↔  ` 这种半截文字。
+    """
+    if port.com_name and port.peer:
+        return f"{port.com_name}  ↔  {port.peer}"
+    return port.com_name or port.peer or "(未命名)"
 
 
 def _port_sort_key(port: str) -> tuple[int, str]:

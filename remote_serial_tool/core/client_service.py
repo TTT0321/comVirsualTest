@@ -15,7 +15,7 @@
 3. 把 Tunnel 的状态、流量、远程地址转给界面。
 
 启动顺序有意为之：先开虚拟串口，再连远程。串口打不开时**不连接**——
-否则远程端会看到一个连上了却永远没数据的客户端，比直接报错更难排查。
+否则服务端会看到一个连上了却永远没数据的客户端，比直接报错更难排查。
 """
 
 from __future__ import annotations
@@ -77,7 +77,6 @@ class ClientService:
         clock: Callable[[], float] | None = None,
         on_state: StateCallback | None = None,
         on_traffic: TrafficCallback | None = None,
-        on_error: Callable[[str], None] | None = None,
     ) -> None:
         self.settings = settings
         self.remote_host = str(remote_host)
@@ -87,7 +86,6 @@ class ClientService:
         self._clock = clock
         self._on_state = on_state
         self._on_traffic = on_traffic
-        self._on_error = on_error
 
         self._lock = threading.RLock()
         self._serial: SerialTransport | None = None
@@ -97,9 +95,9 @@ class ClientService:
     # ---- 生命周期 ----
 
     def start(self) -> None:
-        """打开虚拟串口并开始连接远程端。
+        """打开虚拟串口并开始连接服务端。
 
-        串口被占用时抛 SerialPortBusyError，且不会连出去。连不上远程端
+        串口被占用时抛 SerialPortBusyError，且不会连出去。连不上服务端
         不算启动失败——隧道自己会进 Retrying 并每 3 秒重试。
         """
         with self._lock:
@@ -189,7 +187,7 @@ class ClientService:
             tunnel = self._tunnel
             serial = self._serial
         if tunnel is None:
-            raise InjectionError("尚未连接，无法注入。请先连接远程端。")
+            raise InjectionError("尚未连接，无法注入。请先连接服务端。")
 
         if resolved is InjectionTarget.TUNNEL:
             try:
@@ -233,10 +231,3 @@ class ClientService:
             client.close()
         if serial is not None:
             serial.close()
-
-    def report_error(self, message: str) -> None:
-        """把错误转给界面。客户端不弹窗——弹窗是界面层的事。"""
-        if self._on_error is not None:
-            self._on_error(message)
-        else:
-            logger.warning("%s", message)

@@ -45,13 +45,17 @@ def dialogs(monkeypatch):
 
 class FailingBackend(VirtualPortBackend):
     name = "com0com"
-    requires_elevation = True
 
     def probe(self) -> bool:
         return True
 
     def list_ports(self) -> list[VirtualPort]:
-        return [VirtualPort(com_name="COM5", backend_name=self.name, device_ids=("CNCA1",))]
+        return [
+            VirtualPort(
+                com_name="COM5", peer="COM6", backend_name=self.name,
+                device_ids=("CNCA1",),
+            )
+        ]
 
     def create(self, com_number: int | None = None) -> VirtualPort:
         raise DriverError("创建虚拟串口对失败", exit_code=5, output=RAW)
@@ -260,7 +264,7 @@ def test_switching_backend_does_not_carry_the_other_backends_path_over(app, monk
     monkeypatch.setattr(
         client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name, [])
     )
-    tab = ClientTab(Config(backend="com0com", driver_path=r"C:\com0com\setupc.exe"))
+    tab = ClientTab(Config(backend="com0com", backend_path=r"C:\com0com\setupc.exe"))
 
     tab.backend_combo.setCurrentIndex(tab.backend_combo.findData("hhd"))
 
@@ -282,19 +286,19 @@ def test_sync_config_persists_the_selected_backend(app, monkeypatch):
     tab.deleteLater()
 
 
-def test_resolved_driver_path_uses_the_explicit_path_when_it_exists(app, tmp_path, monkeypatch):
+def test_resolved_backend_path_uses_the_explicit_path_when_it_exists(app, tmp_path, monkeypatch):
     monkeypatch.setattr(
         client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name, [])
     )
     rspcli = tmp_path / "rspcli.exe"
     rspcli.write_bytes(b"MZ")
-    tab = ClientTab(Config(backend="hhd", driver_path=str(rspcli)))
+    tab = ClientTab(Config(backend="hhd", backend_path=str(rspcli)))
 
-    assert tab.resolved_driver_path() == str(rspcli)
+    assert tab.resolved_backend_path() == str(rspcli)
     tab.deleteLater()
 
 
-def test_resolved_driver_path_falls_back_to_detection(app, tmp_path, monkeypatch):
+def test_resolved_backend_path_falls_back_to_detection(app, tmp_path, monkeypatch):
     """配置里的旧路径失效后，界面显示的应该是自动探测到的那一个。"""
     monkeypatch.setattr(
         client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name, [])
@@ -305,7 +309,7 @@ def test_resolved_driver_path_falls_back_to_detection(app, tmp_path, monkeypatch
     for env_var in detect.PROGRAM_FILES_ENV_VARS:
         monkeypatch.delenv(env_var, raising=False)
 
-    tab = ClientTab(Config(backend="hhd", driver_path=r"C:\gone\rspcli.exe"))
+    tab = ClientTab(Config(backend="hhd", backend_path=r"C:\gone\rspcli.exe"))
 
-    assert tab.resolved_driver_path() == str(rspcli)
+    assert tab.resolved_backend_path() == str(rspcli)
     tab.deleteLater()

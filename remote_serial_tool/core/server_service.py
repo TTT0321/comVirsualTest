@@ -16,7 +16,7 @@ import logging
 import threading
 from collections.abc import Callable
 
-from remote_serial_tool.core.observer import Direction, TrafficCallback
+from remote_serial_tool.core.observer import TrafficCallback
 from remote_serial_tool.core.serial_ports import (
     SerialPortError,
     SerialSettings,
@@ -57,7 +57,6 @@ class ServerService:
         on_state: StateCallback | None = None,
         on_traffic: TrafficCallback | None = None,
         on_peer: PeerCallback | None = None,
-        on_error: Callable[[str], None] | None = None,
     ) -> None:
         self.settings = settings
         self.listen_port = int(listen_port)
@@ -69,7 +68,6 @@ class ServerService:
         self._on_state = on_state
         self._on_traffic = on_traffic
         self._on_peer = on_peer
-        self._on_error = on_error
 
         self._lock = threading.RLock()
         self._serial: SerialTransport | None = None
@@ -209,10 +207,3 @@ class ServerService:
             self._serial = None
         if serial is not None:
             serial.close()
-
-    def report_error(self, message: str) -> None:
-        """把错误转给界面。服务端不弹窗——弹窗是界面层的事。"""
-        if self._on_error is not None:
-            self._on_error(message)
-        else:
-            logger.warning("%s", message)
