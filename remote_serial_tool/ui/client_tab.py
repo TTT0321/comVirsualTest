@@ -38,7 +38,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QMessageBox,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -68,7 +67,7 @@ from remote_serial_tool.ui.client_status import (
     port_label,
     status_line,
 )
-from remote_serial_tool.ui.dialogs import warn_nonmodal
+from remote_serial_tool.ui.dialogs import info_nonmodal, warn_nonmodal
 from remote_serial_tool.ui.inject_panel import InjectPanel
 from remote_serial_tool.ui.log_view import LogView
 
@@ -771,11 +770,11 @@ class ClientTab(QWidget):
 
     def _show_info(self, title: str, text: str) -> None:
         self.status_label.setText(text)
-        QMessageBox.information(self, title, text)
+        info_nonmodal(self, title, text)
 
     def _show_error(self, title: str, text: str) -> None:
         self.status_label.setText(text)
-        QMessageBox.critical(self, title, text)
+        warn_nonmodal(self, title, text)
 
     def _warn(self, title: str, message: str) -> None:
         warn_nonmodal(self, title, message)

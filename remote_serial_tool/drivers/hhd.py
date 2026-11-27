@@ -39,6 +39,21 @@ _PAIR_LINE = re.compile(r"^\s*(COM\d+)\s*<->\s*(COM\d+)\s*$", re.IGNORECASE)
 # 端口号：`COM8` 或裸 `8`。
 _PORT_NUMBER = re.compile(r"^(?:COM)?(\d+)$", re.IGNORECASE)
 
+
+def _number_of(name: str) -> str:
+    """端口名的数字部分，`COM8` 与 `8` 都得到 `"8"`。认不出时返回原串。"""
+    match = _PORT_NUMBER.match(str(name).strip())
+    return str(int(match.group(1))) if match else str(name)
+
+
+# 驱动对「这个端口号不存在」的几种说法。删端口对时另一端可能已经是孤儿，
+# 对它发删除会拿到这类错误，按已删掉处理而不是报错。
+_NOT_FOUND = re.compile(r"not found|does not exist|不存在|未找到", re.IGNORECASE)
+
+
+def _is_not_found(output: str) -> bool:
+    return bool(_NOT_FOUND.search(output or ""))
+
 # 未提权时 rspcli 起不来的几种表现：WinError 740、英文与中文提示。
 _ELEVATION_HINTS = (
     "requires elevation",
@@ -133,24 +148,66 @@ class HhdBackend(VirtualPortBackend):
         return locate_created(ports, before, com_number, HhdBackend.name)
 
     def delete(self, port: VirtualPort) -> None:
-        """按端口号删除整个虚拟串口对（`rspcli -delete N`，不是设备名）。
+        """删除整个虚拟串口对。
 
-        先做一次非提权尝试：工具已提权时这一步就能拿到驱动真实报错
-        （HRESULT + 原文）；未提权时它会失败在启动阶段，随后提权重试。
-        提权尝试仍失败则复查 `-list`——端口对已经不在也算成功。
+        实测（HHD VSPT 7.35，2026-11-28）：`rspcli -delete N` 只删掉端口 N
+        自己，bridge 的另一端会变成孤儿设备——`-list bridge` 里已经没有它，
+        但 PnP 节点与 SERIALCOMM 都还在，用户看到的就是「没成对删除」。
+
+        所以**两端都无条件发一次** `-delete`，不先查 `-list` 判断在不在：
+        孤儿端口恰恰查不到，跳过它就会永久残留。驱动对不存在的端口号会返回
+        一个明确的「not found」错误，那种情况按已删掉处理。
+
+        每一端删完复查该端口号是否消失；复查本身失败时不声称成功。
         """
         rspcli = self._require_rspcli()
-        number = self._port_number(port)
-        attempts: list[str] = []
+        run_elevated_fn = self._run_elevated or run_elevated
 
-        delete_with_fallback(
-            port,
-            [[rspcli, "-delete", number]],
-            run=self._run,
-            run_elevated=self._run_elevated or run_elevated,
-            pair_is_gone=lambda: self._pair_is_gone(port),
-            attempts=attempts,
-        )
+        for number in self._pair_numbers(port):
+            attempts: list[str] = []
+            try:
+                delete_with_fallback(
+                    port,
+                    [[rspcli, "-delete", number]],
+                    run=self._run,
+                    run_elevated=run_elevated_fn,
+                    pair_is_gone=lambda n=number: self._port_is_gone(n),
+                    attempts=attempts,
+                )
+            except DriverError as exc:
+                if not _is_not_found(exc.output):
+                    raise
+                # 该端口号本来就不存在，视为已删除
+
+    @staticmethod
+    def _pair_numbers(port: VirtualPort) -> list[str]:
+        """端口对两端的端口号，去重且保持顺序。"""
+        numbers: list[str] = []
+        for name in (port.com_name, port.peer):
+            if not name:
+                continue
+            match = _PORT_NUMBER.match(str(name).strip())
+            if match is None:
+                continue
+            number = str(int(match.group(1)))
+            if number not in numbers:
+                numbers.append(number)
+        if not numbers:
+            HhdBackend._port_number(port)  # 复用它的报错
+        return numbers
+
+    def _port_is_gone(self, number: str) -> bool:
+        """复查该端口号是否已不在桥接列表里。
+
+        孤儿端口不在 `-list bridge` 里，所以这里只能判断「桥接配置里没有
+        它了」；PnP 节点是否清理由驱动负责。
+        """
+        try:
+            ports = self.list_ports()
+        except DriverError:
+            return False
+        present = {_number_of(name) for item in ports for name in item.names}
+        return number not in present
 
     def is_secure_boot_safe(self) -> bool:
         return True
@@ -211,23 +268,6 @@ class HhdBackend(VirtualPortBackend):
             return {(port.com_name, port.peer) for port in self.list_ports()}
         except DriverError:
             return set()
-
-    def _pair_is_gone(self, port: VirtualPort) -> bool:
-        """复查列表，判断这一对是否已经不在了。
-
-        两端都查：`-delete` 只给一个端口号，删掉之后对端也一起消失，
-        所以任一端仍在列表里都算没删掉。名字全空时保守地返回 False。
-        复查本身失败也返回 False——不能因为看不到就说删成功了。
-        """
-        names = set(port.names)
-        if not names:
-            return False
-        try:
-            ports = self.list_ports()
-        except DriverError:
-            return False
-        present = {name for item in ports for name in item.names}
-        return not (names & present)
 
     @staticmethod
     def _port_number(port: VirtualPort) -> str:

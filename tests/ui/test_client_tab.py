@@ -10,7 +10,7 @@ import pytest
 
 pytest.importorskip("PySide6.QtWidgets")
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 from remote_serial_tool.config import Config
 from remote_serial_tool.drivers import detect
@@ -28,17 +28,17 @@ def app():
 
 @pytest.fixture
 def dialogs(monkeypatch):
-    """拦下模态对话框，收集 (标题, 正文)。"""
+    """拦下提示框，收集 (标题, 正文)。
+
+    提示走 `ui.dialogs` 里的非模态实现，所以拦那里而不是 QMessageBox 的
+    静态方法——静态方法是模态阻塞的，真弹出来会把测试挂死。
+    """
     shown: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        QMessageBox,
-        "critical",
-        staticmethod(lambda parent, title, text, *a, **k: shown.append((title, text))),
+        client_tab, "warn_nonmodal", lambda parent, title, text: shown.append((title, text))
     )
     monkeypatch.setattr(
-        QMessageBox,
-        "information",
-        staticmethod(lambda parent, title, text, *a, **k: shown.append((title, text))),
+        client_tab, "info_nonmodal", lambda parent, title, text: shown.append((title, text))
     )
     return shown
 
