@@ -1,0 +1,8 @@
+# 依赖索引：默认走清华镜像。
+#
+# 原因：本机访问 pypi.org 首页需要约 10 秒，而清华镜像 0.3 秒；PySide6 的
+# wheel 接近 80MB，走官方源会超时失败。锁文件里记录的是镜像 URL，若要在
+# 别的网络环境安装，改这里或设 UV_DEFAULT_INDEX 环境变量即可。
+[[index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
