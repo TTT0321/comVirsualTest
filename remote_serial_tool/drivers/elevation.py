@@ -12,7 +12,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-from remote_serial_tool.drivers.base import decode_console
+from remote_serial_tool.drivers.base import decode_console, run_subprocess
 
 # 必须拿到进程句柄才能等待；否则 ShellExecuteExW 只返回是否启动成功
 SEE_MASK_NOCLOSEPROCESS = 0x00000040
@@ -70,6 +70,22 @@ def _quote(argument: str) -> str:
     return argument
 
 
+def _already_elevated() -> bool:
+    """当前进程是否已经具备管理员权限。
+
+    重复实现而不复用 `remote_serial_tool.admin.is_admin`：drivers 层不该
+    依赖上层模块，而这里只需要一个布尔判断。
+    """
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
+
+
 def run_elevated(
     command: list[str],
     *,
@@ -77,12 +93,20 @@ def run_elevated(
 ) -> tuple[int, str]:
     """以管理员权限运行一条命令，同步等待并返回 (退出码, 输出)。
 
+    已经提权时直接走 `run_subprocess`（带 `CREATE_NO_WINDOW`），既不弹
+    UAC 也不闪黑框——打包版通过 manifest 一启动就是管理员，走的就是这条
+    路。未提权时才用 `ShellExecuteEx(runas)`，那一步 Windows 必然为新进程
+    分配控制台，黑框无法避免（`SW_HIDE` 只管主窗口，管不到控制台）。
+
     非 Windows 回退到 subprocess.run。用户取消 UAC 时返回 (-1, 说明)。
     提权进程的输出拿不到（ShellExecuteEx 不接管道），所以输出位置会写明
     这一点，避免把「无输出」误读成「无错误」。
     """
     if sys.platform != "win32":
         return _run_fallback(command)
+
+    if _already_elevated():
+        return run_subprocess(command, timeout=timeout_ms / 1000)
 
     import ctypes
     import os

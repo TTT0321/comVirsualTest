@@ -11,12 +11,17 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
 # (exit_code, stdout+stderr)。注入点：真实实现跑子进程，测试给预设输出。
 Runner = Callable[[list[str]], tuple[int, str]]
+
+# 两个驱动的命令行工具（setupc.exe、rspcli.exe）都是 Console 子系统程序，
+# 不加这个标志每调一次就闪一个黑色控制台窗口。只影响 Windows。
+_NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +208,9 @@ def run_subprocess(
 
     工作目录设为可执行文件所在目录：com0com 的 `setupc.exe` 用**当前工作
     目录**去找同目录的 `setup.dll`，从别处调用会静默失败（退出码 1、无输出）。
+
+    同时带上 `CREATE_NO_WINDOW`：两个驱动的命令行工具都是 Console 子系统
+    程序，不这样每调一次都会闪一个黑色控制台窗口。
     """
     try:
         completed = subprocess.run(
@@ -211,6 +219,7 @@ def run_subprocess(
             timeout=timeout,
             check=False,
             cwd=executable_dir(command[0]),
+            creationflags=_NO_WINDOW,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return -1, f"{type(exc).__name__}: {exc}"

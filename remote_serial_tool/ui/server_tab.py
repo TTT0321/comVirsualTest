@@ -103,6 +103,10 @@ class ServerTab(QWidget):
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
+        # 顶部留够 QGroupBox 标题的高度（字体高 15px），否则第一个标题会被
+        # 窗口边缘切掉一条
+        outer.setContentsMargins(8, 18, 8, 8)
+        outer.setSpacing(8)
 
         config_box = QGroupBox("服务端配置", self)
         form = QFormLayout(config_box)

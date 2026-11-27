@@ -148,11 +148,15 @@ class ClientTab(QWidget):
         self._signals.state.connect(self._on_state)
 
         layout = QVBoxLayout(self)
+        # 顶部留够 QGroupBox 标题的高度（字体高 15px），否则第一个标题会被
+        # 窗口边缘切掉一条
+        layout.setContentsMargins(8, 18, 8, 8)
+        layout.setSpacing(8)
         layout.addWidget(self._build_driver_group())
-        layout.addWidget(self._build_port_group(), 1)
+        layout.addWidget(self._build_port_group(), 2)
         layout.addWidget(self._build_remote_group())
         layout.addWidget(self._build_inject_group())
-        layout.addWidget(self._build_traffic_group(), 2)
+        layout.addWidget(self._build_traffic_group(), 3)
 
         self.refresh_ports()
         self._update_status(TunnelState.IDLE)
@@ -166,8 +170,7 @@ class ClientTab(QWidget):
     # ---- 构造 ----
 
     def _build_driver_group(self) -> QWidget:
-        group = QFrame(self)
-        group.setFrameShape(QFrame.Shape.StyledPanel)
+        group = QGroupBox("驱动后端", self)
         layout = QVBoxLayout(group)
 
         self.warning_banner = QLabel("", group)
@@ -210,15 +213,13 @@ class ClientTab(QWidget):
         return group
 
     def _build_port_group(self) -> QWidget:
-        group = QFrame(self)
-        group.setFrameShape(QFrame.Shape.StyledPanel)
+        group = QGroupBox("虚拟串口对", self)
         layout = QVBoxLayout(group)
-
-        row = QHBoxLayout()
-        row.addWidget(QLabel("虚拟串口对:", group))
 
         self.port_list = QListWidget(group)
         self.port_list.currentRowChanged.connect(self._on_selection_changed)
+        # 至少要能看见三四行，否则会被下面的流量区挤成一条缝
+        self.port_list.setMinimumHeight(90)
         layout.addWidget(self.port_list, 1)
 
         controls = QHBoxLayout()
