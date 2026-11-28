@@ -25,3 +25,4 @@ serial_config.json
 .scratch/
 pytest-of-*/
 .pytest_cache/
+.ruff_cache/
