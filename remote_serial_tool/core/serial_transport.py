@@ -44,8 +44,6 @@ class SerialTransport(Transport):
         self._settings = settings
         self._closed = threading.Event()
         if serial_factory is None:
-            import serial
-
             # 规格要求用 serial_for_url() 而不是 Serial()，以便拿到 spy:// 等
             # 调试能力。它把端口名当位置参数，其余参数照旧。
             serial_factory = _open_with_serial_for_url

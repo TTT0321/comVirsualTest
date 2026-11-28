@@ -66,11 +66,15 @@ def check_warning_banner(app: QApplication) -> None:
 def check_port_list(app: QApplication) -> None:
     ports = [
         VirtualPort(
-            com_name="COM5", peer="COM6", backend_name="com0com",
+            com_name="COM5",
+            peer="COM6",
+            backend_name="com0com",
             device_ids=("CNCA0", "CNCB0"),
         ),
         VirtualPort(
-            com_name="COM7", peer="", backend_name="com0com",
+            com_name="COM7",
+            peer="",
+            backend_name="com0com",
             device_ids=("CNCA1", "CNCB1"),
         ),
     ]

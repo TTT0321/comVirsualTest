@@ -137,9 +137,7 @@ class Tunnel:
         if stopping or state is TunnelState.IDLE:
             raise TunnelWriteError("隧道未启动，无法注入。请先连接服务端。")
         if b is None:
-            raise TunnelWriteError(
-                "TCP 侧当前没有连接（正在重连），无法注入到隧道。"
-            )
+            raise TunnelWriteError("TCP 侧当前没有连接（正在重连），无法注入到隧道。")
         try:
             b.write(data)
         except Exception as exc:
@@ -172,9 +170,7 @@ class Tunnel:
             target=self._pump_a_to_b, name="tunnel-relay-a-to-b", daemon=True
         )
         self._a_pump.start()
-        threading.Thread(
-            target=self._connect_and_run, name="tunnel-connect", daemon=True
-        ).start()
+        threading.Thread(target=self._connect_and_run, name="tunnel-connect", daemon=True).start()
 
     def stop(self) -> None:
         """停止隧道并回到 Idle。可从任意状态调用，可重复调用。

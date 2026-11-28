@@ -81,13 +81,9 @@ class TcpClient:
     def _connect(self) -> socket.socket:
         """解析地址并逐个尝试，直到有一条连上。"""
         try:
-            addresses = socket.getaddrinfo(
-                self.host, self.port, type=socket.SOCK_STREAM
-            )
+            addresses = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
         except OSError as exc:
-            raise TcpConnectError(
-                f"无法解析远程地址 {self.label}：{exc}"
-            ) from exc
+            raise TcpConnectError(f"无法解析远程地址 {self.label}：{exc}") from exc
 
         last_error: OSError | None = None
         for family, socktype, proto, _, address in addresses:
@@ -117,9 +113,7 @@ class TcpClient:
             sock.settimeout(None)
             return sock
 
-        raise TcpConnectError(
-            _connect_error_message(self.label, last_error, self._timeout)
-        )
+        raise TcpConnectError(_connect_error_message(self.label, last_error, self._timeout))
 
     def _register(self, sock: socket.socket) -> bool:
         with self._lock:
@@ -133,9 +127,7 @@ class TcpClient:
             self._pending.discard(sock)
 
 
-def _connect_error_message(
-    label: str, exc: OSError | None, timeout: float
-) -> str:
+def _connect_error_message(label: str, exc: OSError | None, timeout: float) -> str:
     """把 connect 失败翻译成人话：拒绝 / 超时 / 其他。"""
     code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
     text = str(exc).lower() if exc is not None else ""

@@ -13,8 +13,8 @@ from __future__ import annotations
 import subprocess
 import sys
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Callable, Sequence
 
 # (exit_code, stdout+stderr)。注入点：真实实现跑子进程，测试给预设输出。
 Runner = Callable[[list[str]], tuple[int, str]]

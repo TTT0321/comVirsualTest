@@ -14,7 +14,6 @@ from remote_serial_tool.drivers.base import (
     Runner,
     VirtualPort,
     VirtualPortBackend,
-    delete_with_fallback,
     executable_exists,
     locate_created,
     run_subprocess,

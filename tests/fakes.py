@@ -95,7 +95,7 @@ class VirtualClock:
 
 
 class _Handle:
-    def __init__(self, scheduler: "ManualScheduler", token: object) -> None:
+    def __init__(self, scheduler: ManualScheduler, token: object) -> None:
         self._scheduler = scheduler
         self._token = token
 
@@ -212,4 +212,3 @@ class FakeRunner:
 
     def reset(self) -> None:
         self.commands.clear()
-

@@ -128,8 +128,7 @@ class LogView(QPlainTextEdit):
         self._buffer = LogBuffer(max_lines)
         self.display = display if display is not None else TrafficDisplay()
         self._formats = {
-            direction: self._make_format(color)
-            for direction, color in DIRECTION_COLORS.items()
+            direction: self._make_format(color) for direction, color in DIRECTION_COLORS.items()
         }
 
         self._flush_timer = QTimer(self)

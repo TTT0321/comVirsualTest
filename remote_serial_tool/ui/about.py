@@ -65,8 +65,9 @@ class AboutDialog:
     QApplication，测试也能只测文本而不进事件循环。
     """
 
-    def __init__(self, parent=None, *, qt_version: str | None = None,
-                 pyside_version: str | None = None) -> None:
+    def __init__(
+        self, parent=None, *, qt_version: str | None = None, pyside_version: str | None = None
+    ) -> None:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import (
             QDialog,

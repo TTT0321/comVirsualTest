@@ -112,6 +112,7 @@ def test_buffer_stays_at_cap_after_fifty_thousand_lines():
     assert segments[0].text.startswith("行10000\n")
     assert segments[-1].text.endswith("行59999")
 
+
 # ---- set_max_lines 不该把丢弃计数清零（spec-review C2） ----
 
 

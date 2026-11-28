@@ -134,6 +134,7 @@ def pump(app: QApplication, predicate, timeout: float = 2.0) -> bool:
 
 # ---- 端口下拉框 ----
 
+
 def test_the_occupancy_combo_lists_the_available_virtual_ports(harness: Harness):
     combo = harness.tab.occupy_combo
 
@@ -154,6 +155,7 @@ def test_the_occupancy_combo_is_empty_without_any_virtual_port(app):
 
 
 # ---- 连接 ----
+
 
 def test_connecting_uses_the_selected_port_and_the_remote_address(harness: Harness):
     tab = harness.tab
@@ -219,14 +221,13 @@ def _raising_service(error: BaseException) -> FakeService:
 
 # ---- 状态与流量来自 worker 线程 ----
 
+
 def test_a_state_change_from_a_worker_thread_reaches_the_status_line(harness: Harness):
     tab = harness.tab
     tab.connect_remote()
     on_state = harness.service.callbacks["on_state"]
 
-    worker = threading.Thread(
-        target=lambda: on_state(TunnelState.CONNECTING, TunnelState.RUNNING)
-    )
+    worker = threading.Thread(target=lambda: on_state(TunnelState.CONNECTING, TunnelState.RUNNING))
     worker.start()
     worker.join(timeout=2.0)
 
@@ -239,9 +240,7 @@ def test_traffic_from_a_worker_thread_reaches_the_log_view(harness: Harness):
     tab.connect_remote()
     on_traffic = harness.service.callbacks["on_traffic"]
 
-    worker = threading.Thread(
-        target=lambda: on_traffic(Direction.SERIAL_TO_TCP, 1.0, b"\xaa\x55")
-    )
+    worker = threading.Thread(target=lambda: on_traffic(Direction.SERIAL_TO_TCP, 1.0, b"\xaa\x55"))
     worker.start()
     worker.join(timeout=2.0)
 
@@ -258,6 +257,7 @@ def app_of(widget) -> QApplication:
 
 
 # ---- 断开 ----
+
 
 def test_disconnect_stops_the_service_and_releases_the_buttons(harness: Harness):
     tab = harness.tab

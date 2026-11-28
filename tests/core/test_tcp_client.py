@@ -47,9 +47,9 @@ class LoopbackServer:
 
     def connection(self, index: int = 0) -> socket.socket:
         """等第 index 条接入的连接，返回服务端这一侧的 socket。"""
-        assert wait_for(
-            lambda: self._count() > index, timeout=5.0
-        ), f"服务端没有收到第 {index + 1} 条连接"
+        assert wait_for(lambda: self._count() > index, timeout=5.0), (
+            f"服务端没有收到第 {index + 1} 条连接"
+        )
         with self._lock:
             return self._accepted[index]
 

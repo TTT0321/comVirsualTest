@@ -7,7 +7,7 @@ import threading
 
 import pytest
 
-from remote_serial_tool.core.tcp_listener import TcpListenError, TcpListener, TcpTransport
+from remote_serial_tool.core.tcp_listener import TcpListener, TcpListenError
 from remote_serial_tool.core.transport import Transport
 from tests.fakes import wait_for
 

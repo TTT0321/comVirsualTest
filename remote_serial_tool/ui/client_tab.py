@@ -31,7 +31,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -350,9 +349,7 @@ class ClientTab(QWidget):
         self.mode_combo = QComboBox(parent)
         for mode in DisplayMode:
             self.mode_combo.addItem(mode.label, mode)
-        self.mode_combo.setCurrentIndex(
-            self.mode_combo.findData(self.log_view.display_mode)
-        )
+        self.mode_combo.setCurrentIndex(self.mode_combo.findData(self.log_view.display_mode))
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
         row.addWidget(self.mode_combo)
 
@@ -467,8 +464,7 @@ class ClientTab(QWidget):
         if not relaunch_elevated():
             self._show_error(
                 "无法提权重启",
-                "提权请求被拒绝或系统未允许。请关闭本窗口，右键程序选择"
-                "「以管理员身份运行」。",
+                "提权请求被拒绝或系统未允许。请关闭本窗口，右键程序选择「以管理员身份运行」。",
             )
             return
         window = self.window()
@@ -479,8 +475,10 @@ class ClientTab(QWidget):
     def _browse_for_backend(self) -> None:
         name = self._current_backend_name()
         path, _ = QFileDialog.getOpenFileName(
-            self, f"选择 {PATH_LABELS.get(name, '驱动后端')} 可执行文件",
-            self.path_edit.text(), "可执行文件 (*.exe)"
+            self,
+            f"选择 {PATH_LABELS.get(name, '驱动后端')} 可执行文件",
+            self.path_edit.text(),
+            "可执行文件 (*.exe)",
         )
         if path:
             self.path_edit.setText(path)
@@ -499,9 +497,7 @@ class ClientTab(QWidget):
             self._show_info("驱动后端可用", f"已找到 {self.backend.name}。")
             self.refresh_ports()
         else:
-            self._show_error(
-                "驱动后端不可用", describe_install_hint(self._current_backend_name())
-            )
+            self._show_error("驱动后端不可用", describe_install_hint(self._current_backend_name()))
 
     def _refresh_backend_labels(self) -> None:
         """按最新探测结果重写下拉框文字，保持当前选择不变。"""
@@ -749,9 +745,7 @@ class ClientTab(QWidget):
         self.log_view.set_direction_shown(
             Direction.SERIAL_TO_TCP, self.show_serial_check.isChecked()
         )
-        self.log_view.set_direction_shown(
-            Direction.TCP_TO_SERIAL, self.show_tcp_check.isChecked()
-        )
+        self.log_view.set_direction_shown(Direction.TCP_TO_SERIAL, self.show_tcp_check.isChecked())
 
     # ---- 保存日志 ----
 
@@ -831,9 +825,7 @@ class ClientTab(QWidget):
 
     def resolved_backend_path(self) -> str:
         """当前后端实际会用的可执行文件路径，供状态提示使用。"""
-        return find_backend_path(
-            self._current_backend_name(), self.path_edit.text().strip()
-        )
+        return find_backend_path(self._current_backend_name(), self.path_edit.text().strip())
 
     # ---- 关闭 ----
 

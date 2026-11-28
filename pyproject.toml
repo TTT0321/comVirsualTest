@@ -14,6 +14,7 @@ dependencies = [
 dev = [
     "pyinstaller>=6.22.3",
     "pytest>=8.0",
+    "ruff>=0.8",
 ]
 
 [build-system]
@@ -26,3 +27,24 @@ packages = ["remote_serial_tool"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# 只检查 v6 代码。根目录的 remote_serial_tool.py 是已废弃的 v5 单文件实现
+# （spec「现有代码的处置」决定重写而非改造），留着作历史记录，不参与检查——
+# 它连自己的 F821 都有，修它没有意义。
+extend-exclude = ["remote_serial_tool.py"]
+
+[tool.ruff.lint]
+# E/F 是底裤：F811（重复定义）与 F401（未用 import）都在这两组里。
+# 这两个规则各自抓到过一次真实失误——编辑留下重复方法体、改完没删 import。
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    # 中文注释与字符串按字符计宽，E501 会误报得厉害；行宽交给 format 管
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试里用 `importorskip` 之后再 import 是刻意的顺序
+"tests/**" = ["E402"]

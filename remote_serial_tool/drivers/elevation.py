@@ -133,10 +133,7 @@ def run_elevated(
     started = ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(sei))
     if not started:
         error = ctypes.windll.kernel32.GetLastError()
-        return -1, (
-            f"提权启动失败 (error={error})：可能取消了 UAC 提示，"
-            "或可执行文件路径无效"
-        )
+        return -1, (f"提权启动失败 (error={error})：可能取消了 UAC 提示，或可执行文件路径无效")
 
     handle = sei.hProcess
     try:
@@ -161,6 +158,4 @@ def _run_fallback(command: list[str]) -> tuple[int, str]:
     )
 
 
-_NO_OUTPUT_NOTE = (
-    "（提权进程的输出不经管道，无法捕获；失败时请查看驱动自己的日志）"
-)
+_NO_OUTPUT_NOTE = "（提权进程的输出不经管道，无法捕获；失败时请查看驱动自己的日志）"

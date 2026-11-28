@@ -43,7 +43,7 @@ class Harness:
         assert self.created, "还没有建立过 B 侧传输"
         return self.created[-1]
 
-    def start_running(self) -> "Harness":
+    def start_running(self) -> Harness:
         self.tunnel.start()
         assert wait_for(lambda: self.tunnel.state is TunnelState.RUNNING), (
             f"隧道没有进入 Running，当前是 {self.tunnel.state}"
@@ -163,14 +163,10 @@ def test_retrying_keeps_a_open_across_repeated_failures() -> None:
         for attempt in range(3):
             harness.kill_b()
             assert wait_for(lambda: harness.tunnel.state is TunnelState.RETRYING)
-            assert harness.a.close_calls == 0, (
-                f"第 {attempt + 1} 次 Retrying 期间 A 侧被关闭了"
-            )
+            assert harness.a.close_calls == 0, f"第 {attempt + 1} 次 Retrying 期间 A 侧被关闭了"
             harness.scheduler.advance_and_run(RETRY_INTERVAL)
             assert wait_for(lambda: harness.tunnel.state is TunnelState.RUNNING)
-            assert harness.a.close_calls == 0, (
-                f"第 {attempt + 1} 次重连期间 A 侧被关闭了"
-            )
+            assert harness.a.close_calls == 0, f"第 {attempt + 1} 次重连期间 A 侧被关闭了"
     finally:
         harness.tunnel.stop()
 
@@ -286,7 +282,9 @@ def test_stop_leaves_no_threads_behind() -> None:
     harness.tunnel.stop()
 
     leaked = [
-        t for t in set(threading.enumerate()) - before if t.is_alive() and "tunnel" in t.name.lower()
+        t
+        for t in set(threading.enumerate()) - before
+        if t.is_alive() and "tunnel" in t.name.lower()
     ]
     assert leaked == [], f"stop() 之后残留线程：{leaked}"
 
@@ -319,14 +317,10 @@ def test_traffic_callback_reports_direction_timestamp_and_data() -> None:
         harness.start_running()
 
         harness.a.push(b"ping")
-        assert wait_for(
-            lambda: any(d is Direction.SERIAL_TO_TCP for d, _, _ in seen)
-        )
+        assert wait_for(lambda: any(d is Direction.SERIAL_TO_TCP for d, _, _ in seen))
 
         harness.b.push(b"pong")
-        assert wait_for(
-            lambda: any(d is Direction.TCP_TO_SERIAL for d, _, _ in seen)
-        )
+        assert wait_for(lambda: any(d is Direction.TCP_TO_SERIAL for d, _, _ in seen))
     finally:
         harness.tunnel.stop()
 

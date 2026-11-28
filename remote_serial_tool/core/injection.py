@@ -203,4 +203,3 @@ def _target_for_direction(direction: Direction) -> InjectionTarget:
     if target is None:
         raise InjectionError(f"未知的流量方向：{direction}")
     return target
-

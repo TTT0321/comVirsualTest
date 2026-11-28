@@ -71,9 +71,7 @@ class FakeService:
 
     def __init__(self, device: str = "") -> None:
         self.settings = type("S", (), {"device": device})()
-        self.stats = type(
-            "T", (), {"serial_rx": 0, "serial_tx": 0, "tcp_rx": 0, "tcp_tx": 0}
-        )()
+        self.stats = type("T", (), {"serial_rx": 0, "serial_tx": 0, "tcp_rx": 0, "tcp_tx": 0})()
 
 
 def make_server(app, provider) -> ServerTab:

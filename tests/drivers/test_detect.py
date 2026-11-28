@@ -40,6 +40,7 @@ def rspcli(tmp_path) -> str:
 
 # ---- com0com ----
 
+
 def test_explicit_path_wins(setupc):
     assert detect.find_setupc(setupc) == setupc
 
@@ -88,6 +89,7 @@ def test_install_hint_mentions_the_env_var():
 
 # ---- HHD ----
 
+
 def test_find_rspcli_prefers_the_explicit_path(rspcli):
     assert detect.find_rspcli(rspcli) == rspcli
 
@@ -112,10 +114,7 @@ def test_find_rspcli_builds_the_candidate_from_program_files(monkeypatch):
 
     candidates = detect.hhd_candidates()
 
-    assert (
-        r"C:\Program Files\HHD Software\Virtual Serial Port Tools\rspcli.exe"
-        in candidates
-    )
+    assert r"C:\Program Files\HHD Software\Virtual Serial Port Tools\rspcli.exe" in candidates
 
 
 def test_find_rspcli_falls_back_to_the_32_bit_program_files(monkeypatch):
@@ -182,6 +181,7 @@ def test_hhd_install_hint_mentions_the_env_var():
 
 
 # ---- 可用后端与默认选择 ----
+
 
 def test_available_backends_is_empty_without_an_install():
     assert detect.available_backends() == []

@@ -109,9 +109,7 @@ def test_uninstalled_backends_are_marked_in_the_dropdown(app, monkeypatch):
     这里不注入 `backend=`——注入会跳过探测（自检脚本正依赖这一点），
     只有走生产路径才测得到标注。
     """
-    monkeypatch.setattr(
-        client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name)
-    )
+    monkeypatch.setattr(client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name))
     tab = ClientTab(Config())
 
     labels = [tab.backend_combo.itemText(i) for i in range(tab.backend_combo.count())]
@@ -121,9 +119,7 @@ def test_uninstalled_backends_are_marked_in_the_dropdown(app, monkeypatch):
 
 def test_installed_backends_are_not_marked(app, monkeypatch, tmp_path):
     _install(monkeypatch, tmp_path, "hhd")
-    monkeypatch.setattr(
-        client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name)
-    )
+    monkeypatch.setattr(client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name))
     tab = ClientTab(Config())
 
     labels = [tab.backend_combo.itemText(i) for i in range(tab.backend_combo.count())]
@@ -136,22 +132,16 @@ def test_the_configured_backend_is_still_preferred(app, monkeypatch, tmp_path):
     """用户上次的选择优先，哪怕另一个后端也装着。"""
     _install(monkeypatch, tmp_path, "hhd")
     _install(monkeypatch, tmp_path, "com0com")
-    monkeypatch.setattr(
-        client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name)
-    )
+    monkeypatch.setattr(client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name))
     tab = ClientTab(Config(backend="com0com"))
 
     assert tab.backend_combo.currentData() == "com0com"
     tab.deleteLater()
 
 
-def test_an_unknown_configured_backend_falls_back_to_the_detected_one(
-    app, monkeypatch, tmp_path
-):
+def test_an_unknown_configured_backend_falls_back_to_the_detected_one(app, monkeypatch, tmp_path):
     _install(monkeypatch, tmp_path, "com0com")
-    monkeypatch.setattr(
-        client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name)
-    )
+    monkeypatch.setattr(client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name))
     tab = ClientTab(Config(backend="nonsense"))
 
     assert tab.backend_combo.currentData() == "com0com"
@@ -159,9 +149,7 @@ def test_an_unknown_configured_backend_falls_back_to_the_detected_one(
 
 
 def test_a_successful_probe_clears_the_unavailable_mark(app, monkeypatch):
-    monkeypatch.setattr(
-        client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name)
-    )
+    monkeypatch.setattr(client_tab, "make_backend", lambda name, path="", **kw: StubBackend(name))
     tab = ClientTab(Config())
 
     tab._on_probe()

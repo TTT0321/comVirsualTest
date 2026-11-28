@@ -57,9 +57,7 @@ def server(app, monkeypatch):
 
 
 def _choose(monkeypatch, path: str) -> None:
-    monkeypatch.setattr(
-        QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (path, ""))
-    )
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (path, "")))
 
 
 def test_the_save_button_exists_on_both_tabs(client, server):
@@ -90,9 +88,7 @@ def test_the_saved_file_keeps_the_timestamp(client, tmp_path, monkeypatch):
     assert "[08:00:01.234]" in target.read_text(encoding="utf-8")
 
 
-def test_cancelling_the_dialog_writes_nothing_and_does_not_complain(
-    client, tmp_path, monkeypatch
-):
+def test_cancelling_the_dialog_writes_nothing_and_does_not_complain(client, tmp_path, monkeypatch):
     warnings: list[tuple[str, str]] = []
     monkeypatch.setattr(
         client_tab, "warn_nonmodal", lambda parent, title, msg: warnings.append((title, msg))
@@ -105,9 +101,7 @@ def test_cancelling_the_dialog_writes_nothing_and_does_not_complain(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_a_write_failure_is_reported_rather_than_swallowed(
-    client, tmp_path, monkeypatch
-):
+def test_a_write_failure_is_reported_rather_than_swallowed(client, tmp_path, monkeypatch):
     warnings: list[tuple[str, str]] = []
     monkeypatch.setattr(
         client_tab, "warn_nonmodal", lambda parent, title, msg: warnings.append((title, msg))
@@ -178,6 +172,7 @@ def test_the_default_name_is_offered_in_the_dialog(client, monkeypatch):
     assert seen and "流量日志-" in seen[0]
     assert seen[0].endswith(".txt")
 
+
 # ---- 显示模式与方向开关的界面接线（用户故事 19/20） ----
 
 
@@ -230,9 +225,7 @@ def test_rechecking_a_direction_brings_it_back(client):
     assert "again" in client.log_view.traffic_text()
 
 
-def test_the_hidden_direction_does_not_show_up_in_the_saved_file(
-    client, tmp_path, monkeypatch
-):
+def test_the_hidden_direction_does_not_show_up_in_the_saved_file(client, tmp_path, monkeypatch):
     """关掉的方向用户就是不想看，保存时也不该出现。"""
     client.mode_combo.setCurrentIndex(client.mode_combo.findData(DisplayMode.ASCII))
     client.show_tcp_check.setChecked(False)

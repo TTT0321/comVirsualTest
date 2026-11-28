@@ -7,8 +7,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Callable, Iterable, Sequence
 
 import serial
 
@@ -106,10 +106,7 @@ class SerialSettings:
 
     def describe(self) -> str:
         """人读的一行参数摘要，例如 `COM3 115200 8/N/1`。"""
-        return (
-            f"{self.device} {self.baudrate} "
-            f"{self.bytesize}/{self.parity[0]}/{self.stopbits}"
-        )
+        return f"{self.device} {self.baudrate} {self.bytesize}/{self.parity[0]}/{self.stopbits}"
 
 
 def _default_source() -> Sequence:
@@ -169,8 +166,7 @@ def classify_open_error(device: str, exc: BaseException) -> SerialPortError:
     )
     if busy:
         error: SerialPortError = SerialPortBusyError(
-            f"串口 {device} 被其他程序占用（端口冲突）。"
-            "请关闭占用它的程序后重试。"
+            f"串口 {device} 被其他程序占用（端口冲突）。请关闭占用它的程序后重试。"
         )
     elif winerror in _MISSING_WINERRORS or "FileNotFoundError" in raw:
         error = SerialPortMissingError(

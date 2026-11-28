@@ -119,9 +119,7 @@ def occupy_choices(ports: list[VirtualPort]) -> list[OccupyChoice]:
         if port.com_name in seen:
             continue
         seen.add(port.com_name)
-        choices.append(
-            OccupyChoice(port.com_name, port.peer, port.backend_name)
-        )
+        choices.append(OccupyChoice(port.com_name, port.peer, port.backend_name))
 
     for port in named:
         peer = port.peer

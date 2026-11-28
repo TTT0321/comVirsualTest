@@ -159,7 +159,9 @@ def test_a_failed_send_does_not_advance_the_byte_count(harness: Harness):
 
 def test_each_tick_sends_exactly_one_more_command(harness: Harness):
     assert harness.sender.start_repeat(
-        interval_ms=1000, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=1000,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
     after_start = len(harness.service.calls)
@@ -175,7 +177,9 @@ def test_each_tick_sends_exactly_one_more_command(harness: Harness):
 def test_repeat_fires_immediately_once_then_on_each_tick(harness: Harness):
     """按下「开始」要立刻看到效果，而不是等满一个间隔。"""
     harness.sender.start_repeat(
-        interval_ms=1000, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=1000,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
 
@@ -186,7 +190,9 @@ def test_repeat_fires_immediately_once_then_on_each_tick(harness: Harness):
 
 def test_repeat_uses_the_configured_interval(harness: Harness):
     harness.sender.start_repeat(
-        interval_ms=250, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=250,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
 
@@ -196,7 +202,9 @@ def test_repeat_uses_the_configured_interval(harness: Harness):
 
 def test_cancel_stops_the_repeat(harness: Harness):
     harness.sender.start_repeat(
-        interval_ms=100, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=100,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
     assert harness.timer.is_active
@@ -217,14 +225,18 @@ def test_cancel_is_idempotent(harness: Harness):
 def test_starting_repeat_twice_does_not_leave_two_timers_running(harness: Harness):
     """重开必须先把上一个停掉，否则两个定时器叠加成双倍频率。"""
     harness.sender.start_repeat(
-        interval_ms=100, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=100,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
     harness.timer.tick()
     calls_after_first_tick = len(harness.service.calls)
 
     harness.sender.start_repeat(
-        interval_ms=100, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=100,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
 
@@ -237,7 +249,9 @@ def test_starting_repeat_twice_does_not_leave_two_timers_running(harness: Harnes
 def test_a_bad_payload_stops_the_repeat_instead_of_spamming_errors(harness: Harness):
     """内容不合法时继续按秒报错毫无意义，应当停下来让用户改。"""
     harness.sender.start_repeat(
-        interval_ms=100, text="012", fmt=InjectionFormat.HEX,
+        interval_ms=100,
+        text="012",
+        fmt=InjectionFormat.HEX,
         target=InjectionTarget.TUNNEL,
     )
 
@@ -249,7 +263,9 @@ def test_a_send_error_stops_the_repeat(harness: Harness):
     harness.service.error = InjectionError("TCP 侧当前没有连接（正在重连）")
 
     harness.sender.start_repeat(
-        interval_ms=100, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=100,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
 
@@ -260,7 +276,9 @@ def test_a_send_error_stops_the_repeat(harness: Harness):
 def test_the_repeat_payload_is_captured_at_start(harness: Harness):
     """开始之后改输入框不该改变已经跑起来的定时任务的内容。"""
     harness.sender.start_repeat(
-        interval_ms=100, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=100,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
 
@@ -274,7 +292,9 @@ def test_the_repeat_payload_is_captured_at_start(harness: Harness):
 
 def test_a_zero_interval_is_clamped_to_something_usable(harness: Harness):
     harness.sender.start_repeat(
-        interval_ms=0, text="AT", fmt=InjectionFormat.ASCII,
+        interval_ms=0,
+        text="AT",
+        fmt=InjectionFormat.ASCII,
         target=InjectionTarget.TUNNEL,
     )
 
@@ -285,9 +305,7 @@ def test_a_zero_interval_is_clamped_to_something_usable(harness: Harness):
 
 
 def test_counters_show_both_targets_tx_and_rx():
-    text = format_counters(
-        tunnel_tx=7, tunnel_rx=12, serial_tx=3, serial_rx=0
-    )
+    text = format_counters(tunnel_tx=7, tunnel_rx=12, serial_tx=3, serial_rx=0)
 
     assert "隧道" in text
     assert "虚拟串口" in text

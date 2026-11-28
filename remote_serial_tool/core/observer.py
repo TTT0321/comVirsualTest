@@ -9,10 +9,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Callable
 
 
 class Direction(Enum):
@@ -83,9 +83,7 @@ def ascii_text(data: bytes) -> str:
     替换而不是丢弃：长度与位置要能和同一段字节的 HEX 对照，否则用户
     没法判断某个字段到底占了几个字节。
     """
-    return "".join(
-        chr(byte) if 0x20 <= byte <= 0x7E else _NON_PRINTABLE for byte in data
-    )
+    return "".join(chr(byte) if 0x20 <= byte <= 0x7E else _NON_PRINTABLE for byte in data)
 
 
 def format_traffic_line(

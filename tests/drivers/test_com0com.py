@@ -102,13 +102,7 @@ def test_list_ports_returns_empty_list_for_whitespace_output(tmp_path):
 def test_list_ports_skips_malformed_lines(tmp_path):
     setupc = tmp_path / "setupc.exe"
     setupc.write_bytes(b"MZ")
-    output = (
-        "CNCA0 PortName=COM5\n"
-        "这不是一行设备定义\n"
-        "CNCB0 PortName=COM6\n"
-        "\n"
-        "COM9 没有设备名\n"
-    )
+    output = "CNCA0 PortName=COM5\n这不是一行设备定义\nCNCB0 PortName=COM6\n\nCOM9 没有设备名\n"
     runner = FakeRunner([(0, output)])
 
     ports = make_backend(runner, str(setupc)).list_ports()

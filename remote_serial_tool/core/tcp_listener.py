@@ -169,7 +169,7 @@ class TcpListener:
 
             try:
                 sock, peer = server.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError as exc:
                 if self._stopping.is_set():
@@ -239,9 +239,7 @@ def _listen_error_message(port: int, exc: OSError) -> str:
     """把 bind 失败翻译成人话：端口冲突 vs 权限 vs 其他。"""
     code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
     if code in (10048, 48) or "address already in use" in str(exc).lower():
-        return (
-            f"TCP 端口 {port} 已被占用，无法监听。请换一个端口后重试。"
-        )
+        return f"TCP 端口 {port} 已被占用，无法监听。请换一个端口后重试。"
     if code in (10013, 13) or "permission" in str(exc).lower():
         return f"没有权限监听 TCP 端口 {port}。请换一个 1024 以上的端口。"
     return f"无法监听 TCP 端口 {port}：{exc}"

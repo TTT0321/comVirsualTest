@@ -54,6 +54,7 @@ _NOT_FOUND = re.compile(r"not found|does not exist|不存在|未找到", re.IGNO
 def _is_not_found(output: str) -> bool:
     return bool(_NOT_FOUND.search(output or ""))
 
+
 # 未提权时 rspcli 起不来的几种表现：WinError 740、英文与中文提示。
 _ELEVATION_HINTS = (
     "requires elevation",

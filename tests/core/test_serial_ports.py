@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import serial
 
 from remote_serial_tool.core.serial_ports import (
@@ -13,8 +14,6 @@ from remote_serial_tool.core.serial_ports import (
     SerialSettings,
     enumerate_ports,
 )
-
-import pytest
 
 
 class _Entry:

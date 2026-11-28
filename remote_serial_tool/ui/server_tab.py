@@ -205,9 +205,7 @@ class ServerTab(QWidget):
         self.mode_combo = QComboBox(parent)
         for mode in DisplayMode:
             self.mode_combo.addItem(mode.label, mode)
-        self.mode_combo.setCurrentIndex(
-            self.mode_combo.findData(self.log_view.display_mode)
-        )
+        self.mode_combo.setCurrentIndex(self.mode_combo.findData(self.log_view.display_mode))
         self.mode_combo.currentIndexChanged.connect(self._on_mode_changed)
         row.addWidget(self.mode_combo)
 
@@ -408,9 +406,7 @@ class ServerTab(QWidget):
         self.log_view.set_direction_shown(
             Direction.SERIAL_TO_TCP, self.show_serial_check.isChecked()
         )
-        self.log_view.set_direction_shown(
-            Direction.TCP_TO_SERIAL, self.show_tcp_check.isChecked()
-        )
+        self.log_view.set_direction_shown(Direction.TCP_TO_SERIAL, self.show_tcp_check.isChecked())
 
     # ---- 保存日志 ----
 

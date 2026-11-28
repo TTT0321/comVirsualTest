@@ -85,7 +85,9 @@ def test_directory_size_sums_every_file_below_the_directory(tmp_path):
 
 
 def test_a_build_that_exceeds_the_limit_is_rejected(monkeypatch, tmp_path):
-    monkeypatch.setattr(build_script, "directory_size", lambda path: build_script.SIZE_LIMIT_BYTES + 1)
+    monkeypatch.setattr(
+        build_script, "directory_size", lambda path: build_script.SIZE_LIMIT_BYTES + 1
+    )
 
     with pytest.raises(build_script.BuildError) as error:
         build_script.check_size(tmp_path)
@@ -129,7 +131,7 @@ def test_runtime_root_falls_back_to_the_target_directory(tmp_path):
 def test_the_manifest_reader_finds_the_requested_execution_level(tmp_path):
     manifest = tmp_path / "app.manifest"
     manifest.write_text(
-        '<assembly><trustInfo><security><requestedPrivileges>'
+        "<assembly><trustInfo><security><requestedPrivileges>"
         '<requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>'
         "</requestedPrivileges></security></trustInfo></assembly>",
         encoding="utf-8",
@@ -185,8 +187,14 @@ def test_a_truncated_runtime_is_rejected(tmp_path):
     """文件数明显偏少 = 构建中途失败，不能因为体积达标就放行。"""
     internal = tmp_path / "_internal"
     internal.mkdir(parents=True)
-    for name in ("base_library.zip", "python312.dll", "python3.dll",
-                 "VCRUNTIME140.dll", "_socket.pyd", "_ctypes.pyd"):
+    for name in (
+        "base_library.zip",
+        "python312.dll",
+        "python3.dll",
+        "VCRUNTIME140.dll",
+        "_socket.pyd",
+        "_ctypes.pyd",
+    ):
         (internal / name).write_bytes(b"x")
 
     with pytest.raises(build_script.BuildError) as error:

@@ -16,9 +16,8 @@ from remote_serial_tool.core.client_service import ClientService
 from remote_serial_tool.core.observer import Direction
 from remote_serial_tool.core.serial_ports import SerialPortBusyError, SerialSettings
 from remote_serial_tool.core.tunnel import TunnelState
-from tests.fakes import ManualScheduler, VirtualClock, wait_for
-
 from tests.core.test_serial_transport import FakeSerial
+from tests.fakes import ManualScheduler, VirtualClock, wait_for
 
 
 class RemoteEnd:
@@ -47,9 +46,9 @@ class RemoteEnd:
                 self._accepted.append(sock)
 
     def connection(self, index: int = 0) -> socket.socket:
-        assert wait_for(
-            lambda: self._count() > index, timeout=5.0
-        ), f"远程端没有收到第 {index + 1} 条连接"
+        assert wait_for(lambda: self._count() > index, timeout=5.0), (
+            f"远程端没有收到第 {index + 1} 条连接"
+        )
         with self._lock:
             return self._accepted[index]
 
@@ -114,14 +113,14 @@ class Harness:
         assert self.serials, "串口从未被打开"
         return self.serials[-1]
 
-    def start(self) -> "Harness":
+    def start(self) -> Harness:
         self.service.start()
         return self
 
-    def wait_running(self, timeout: float = 5.0) -> "Harness":
-        assert wait_for(
-            lambda: self.service.state is TunnelState.RUNNING, timeout=timeout
-        ), f"隧道没有进入 Running，当前是 {self.service.state}"
+    def wait_running(self, timeout: float = 5.0) -> Harness:
+        assert wait_for(lambda: self.service.state is TunnelState.RUNNING, timeout=timeout), (
+            f"隧道没有进入 Running，当前是 {self.service.state}"
+        )
         return self
 
     def reconnect(self) -> None:
@@ -141,6 +140,7 @@ def harness():
 
 
 # ---- 启动 ----
+
 
 def test_start_opens_the_virtual_serial_end_with_the_requested_settings(harness: Harness):
     harness.start()
@@ -167,6 +167,7 @@ def test_the_remote_address_is_reported_for_the_status_line(harness: Harness):
 
 
 # ---- 双向流量 ----
+
 
 def test_bytes_from_the_virtual_serial_end_reach_the_remote(harness: Harness):
     harness.start()
@@ -201,9 +202,7 @@ def test_both_directions_are_observed_with_timestamps(harness: Harness):
 
     directions = {d for d, _, _ in harness.traffic}
     assert directions == {Direction.SERIAL_TO_TCP, Direction.TCP_TO_SERIAL}
-    assert all(ts >= 1000.0 for _, ts, _ in harness.traffic), (
-        "流量时间戳没有走注入的时钟"
-    )
+    assert all(ts >= 1000.0 for _, ts, _ in harness.traffic), "流量时间戳没有走注入的时钟"
 
 
 def test_stats_count_both_directions(harness: Harness):
@@ -222,6 +221,7 @@ def test_stats_count_both_directions(harness: Harness):
 
 
 # ---- 关键断言：重连期间虚拟串口保持打开 ----
+
 
 def test_a_lost_connection_moves_to_retrying(harness: Harness):
     harness.start()
@@ -250,16 +250,14 @@ def test_the_virtual_serial_port_stays_open_across_repeated_failures(harness: Ha
 
     for attempt in range(3):
         harness.remote.drop(attempt)
-        assert wait_for(
-            lambda: harness.service.state is TunnelState.RETRYING
-        ), f"第 {attempt + 1} 次断线后没有进入 Retrying"
-        assert harness.serial.closed == 0, (
-            f"第 {attempt + 1} 次重连期间虚拟串口被关闭了"
+        assert wait_for(lambda: harness.service.state is TunnelState.RETRYING), (
+            f"第 {attempt + 1} 次断线后没有进入 Retrying"
         )
+        assert harness.serial.closed == 0, f"第 {attempt + 1} 次重连期间虚拟串口被关闭了"
         harness.reconnect()
-        assert wait_for(
-            lambda: harness.service.state is TunnelState.RUNNING
-        ), f"第 {attempt + 1} 次重连没有成功"
+        assert wait_for(lambda: harness.service.state is TunnelState.RUNNING), (
+            f"第 {attempt + 1} 次重连没有成功"
+        )
 
 
 def test_a_retry_reconnects_and_data_flows_again(harness: Harness):
@@ -288,6 +286,7 @@ def test_a_server_side_stop_moves_to_retrying_without_crashing(harness: Harness)
 
 
 # ---- 停止 ----
+
 
 def test_stop_releases_the_virtual_serial_port(harness: Harness):
     harness.start()
@@ -359,10 +358,9 @@ def test_stop_leaves_no_threads_behind(harness: Harness):
 
 # ---- 错误路径 ----
 
+
 def test_a_busy_virtual_serial_port_raises_and_never_connects():
-    busy = OSError(
-        "could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)"
-    )
+    busy = OSError("could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)")
     h = Harness(open_error=busy)
     try:
         with pytest.raises(SerialPortBusyError):
@@ -376,9 +374,7 @@ def test_a_busy_virtual_serial_port_raises_and_never_connects():
 
 def test_a_busy_virtual_serial_port_does_not_connect_out():
     """串口打不开时不该先连出去——否则远程端会看到一个空转的连接。"""
-    busy = OSError(
-        "could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)"
-    )
+    busy = OSError("could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)")
     h = Harness(open_error=busy)
     try:
         with pytest.raises(SerialPortBusyError):
@@ -407,6 +403,7 @@ def test_an_unreachable_remote_enters_retrying_and_keeps_the_serial_open():
 
 
 # ---- 不依赖 Qt ----
+
 
 @pytest.mark.parametrize(
     "module",

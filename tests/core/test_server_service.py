@@ -20,9 +20,8 @@ from remote_serial_tool.core.serial_ports import (
 from remote_serial_tool.core.server_service import ServerService
 from remote_serial_tool.core.tcp_listener import TcpListenError
 from remote_serial_tool.core.tunnel import TunnelState
-from tests.fakes import wait_for
-
 from tests.core.test_serial_transport import FakeSerial
+from tests.fakes import wait_for
 
 
 class Harness:
@@ -57,7 +56,7 @@ class Harness:
         assert self.serials, "串口从未被打开"
         return self.serials[-1]
 
-    def start(self) -> "Harness":
+    def start(self) -> Harness:
         self.service.start()
         assert wait_for(lambda: self.service.state is TunnelState.CONNECTING), (
             f"启动后状态是 {self.service.state}"
@@ -213,9 +212,9 @@ def test_the_next_client_can_connect_after_a_disconnect(harness: Harness):
 
     second = harness.connect()
     try:
-        assert wait_for(
-            lambda: harness.service.state is TunnelState.RUNNING, timeout=5.0
-        ), "客户端断开后没有继续监听"
+        assert wait_for(lambda: harness.service.state is TunnelState.RUNNING, timeout=5.0), (
+            "客户端断开后没有继续监听"
+        )
         harness.serial.feed(b"after-reconnect")
         assert second.recv(32) == b"after-reconnect"
     finally:
@@ -309,9 +308,7 @@ def test_stop_leaves_no_threads_behind(harness: Harness):
 
 
 def test_a_busy_serial_port_raises_a_port_conflict_and_does_not_listen():
-    busy = OSError(
-        "could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)"
-    )
+    busy = OSError("could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)")
     h = Harness(open_error=busy)
 
     with pytest.raises(SerialPortBusyError):
@@ -322,9 +319,7 @@ def test_a_busy_serial_port_raises_a_port_conflict_and_does_not_listen():
 
 
 def test_a_busy_serial_port_leaves_the_tcp_port_free():
-    busy = OSError(
-        "could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)"
-    )
+    busy = OSError("could not open port 'COM8': PermissionError(13, '拒绝访问。', None, 5)")
     h = Harness(open_error=busy)
     probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     probe.bind(("127.0.0.1", 0))

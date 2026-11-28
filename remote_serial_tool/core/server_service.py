@@ -18,13 +18,12 @@ from collections.abc import Callable
 
 from remote_serial_tool.core.observer import TrafficCallback
 from remote_serial_tool.core.serial_ports import (
-    SerialPortError,
     SerialSettings,
     classify_open_error,
 )
 from remote_serial_tool.core.serial_transport import SerialTransport
 from remote_serial_tool.core.stats import TunnelStats
-from remote_serial_tool.core.tcp_listener import TcpListenError, TcpListener
+from remote_serial_tool.core.tcp_listener import TcpListener, TcpListenError
 from remote_serial_tool.core.transport import Transport
 from remote_serial_tool.core.tunnel import Tunnel, TunnelState
 
@@ -62,9 +61,7 @@ class ServerService:
         self.listen_port = int(listen_port)
         self._listen_host = listen_host
         self._serial_factory = serial_factory
-        self._make_listener = listener_factory or (
-            lambda port, host: TcpListener(port, host=host)
-        )
+        self._make_listener = listener_factory or (lambda port, host: TcpListener(port, host=host))
         self._on_state = on_state
         self._on_traffic = on_traffic
         self._on_peer = on_peer
@@ -93,7 +90,6 @@ class ServerService:
                 self._release_serial()
                 raise
 
-            listener = self._listener
             self._tunnel = Tunnel(
                 self._serial,
                 self._open_peer_transport,

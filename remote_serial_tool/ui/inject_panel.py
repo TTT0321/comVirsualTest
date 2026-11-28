@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -318,10 +318,7 @@ def format_counters(
     两个目标分开显示而不是只给一个总数——「发到隧道的东西第三方程序看不到」
     正是用户要确认的事，合计在一起就看不出来了。
     """
-    return (
-        f"注入  隧道 发:{tunnel_tx} 收:{tunnel_rx}"
-        f"    虚拟串口 发:{serial_tx} 收:{serial_rx}"
-    )
+    return f"注入  隧道 发:{tunnel_tx} 收:{tunnel_rx}    虚拟串口 发:{serial_tx} 收:{serial_rx}"
 
 
 class InjectPanel(QGroupBox):
@@ -425,15 +422,11 @@ class InjectPanel(QGroupBox):
 
         self.status_label = QLabel("", self)
         self.status_label.setWordWrap(True)
-        self.status_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
+        self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.status_label)
 
         self.counters_label = QLabel("", self)
-        self.counters_label.setTextInteractionFlags(
-            Qt.TextInteractionFlag.TextSelectableByMouse
-        )
+        self.counters_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.counters_label)
 
     # ---- 界面取值 ----

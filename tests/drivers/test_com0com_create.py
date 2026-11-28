@@ -32,9 +32,7 @@ def test_create_constructs_the_install_command_for_a_requested_number(setupc):
 
     make_backend(runner, elevated, setupc).create(5)
 
-    assert elevated.commands == [
-        [setupc, "install", "PortName=COM5", "PortName=COM6"]
-    ]
+    assert elevated.commands == [[setupc, "install", "PortName=COM5", "PortName=COM6"]]
 
 
 def test_create_without_a_number_lets_the_driver_choose(setupc):

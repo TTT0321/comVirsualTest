@@ -188,7 +188,7 @@ def main(argv: list[str]) -> int:
                 pump(20)
                 try:
                     chunk = client.recv(16)
-                except socket.timeout:
+                except TimeoutError:
                     continue
                 if not chunk:
                     break
@@ -208,10 +208,7 @@ def main(argv: list[str]) -> int:
         pump(20)
         tab.log_view.flush()
         text = tab.log_view.toPlainText()
-        has_both = (
-            Direction.SERIAL_TO_TCP.label in text
-            and Direction.TCP_TO_SERIAL.label in text
-        )
+        has_both = Direction.SERIAL_TO_TCP.label in text and Direction.TCP_TO_SERIAL.label in text
         if has_both:
             break
     tab.log_view.flush()

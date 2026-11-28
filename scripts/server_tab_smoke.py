@@ -23,7 +23,6 @@ from remote_serial_tool.config import Config  # noqa: E402
 from remote_serial_tool.core.observer import Direction  # noqa: E402
 from remote_serial_tool.core.serial_ports import SerialPortInfo  # noqa: E402
 from remote_serial_tool.core.server_service import ServerService  # noqa: E402
-from remote_serial_tool.core.tunnel import TunnelState  # noqa: E402
 from remote_serial_tool.ui.server_tab import ServerTab  # noqa: E402
 
 OK = "[ok]"
@@ -91,7 +90,8 @@ def main() -> int:
                 pass
 
     failures: list[str] = []
-    app = QApplication.instance() or QApplication(sys.argv)
+    # QApplication 必须活着，否则后面的 widget 全部失效；这里不引用它是有意的
+    _app = QApplication.instance() or QApplication(sys.argv)
     serials: list[FakeSerial] = []
 
     def serial_factory(**kwargs):

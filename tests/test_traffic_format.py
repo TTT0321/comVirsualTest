@@ -14,9 +14,7 @@ def _at(hour: int, minute: int, second: int, micro: int = 0) -> float:
 
 
 def test_line_carries_time_direction_marker_and_hex_bytes():
-    line = format_traffic_line(
-        Direction.SERIAL_TO_TCP, _at(12, 0, 1, 234000), b"\xaa\x55\x01\x02"
-    )
+    line = format_traffic_line(Direction.SERIAL_TO_TCP, _at(12, 0, 1, 234000), b"\xaa\x55\x01\x02")
 
     assert line == "[12:00:01.234] 串口→TCP  AA 55 01 02"
 
@@ -40,9 +38,7 @@ def test_hex_is_uppercase_and_space_separated():
 
 def test_milliseconds_never_roll_over_to_a_thousand():
     """四舍五入到毫秒不能写出 .1000。"""
-    line = format_traffic_line(
-        Direction.SERIAL_TO_TCP, _at(12, 0, 1, 999900), b"\x00"
-    )
+    line = format_traffic_line(Direction.SERIAL_TO_TCP, _at(12, 0, 1, 999900), b"\x00")
 
     assert ".1000" not in line
     assert line.startswith("[12:00:0")

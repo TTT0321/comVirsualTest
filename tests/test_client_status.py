@@ -73,9 +73,7 @@ def test_both_byte_counters_appear():
 
 def test_the_reconnect_count_is_only_shown_once_there_has_been_one():
     fresh = status_line(TunnelState.RUNNING, stats=TunnelStats())
-    retried = status_line(
-        TunnelState.RUNNING, stats=TunnelStats(a_to_b_bytes=1, reconnects=2)
-    )
+    retried = status_line(TunnelState.RUNNING, stats=TunnelStats(a_to_b_bytes=1, reconnects=2))
 
     assert "重连" not in fresh.detail
     assert "重连:2 次" in retried.detail

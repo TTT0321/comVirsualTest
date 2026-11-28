@@ -147,6 +147,7 @@ def connect(harness: Harness) -> None:
 
 # ---- 可用性 ----
 
+
 def test_injection_is_unavailable_until_connected(harness: Harness):
     assert not harness.panel.send_button.isEnabled()
     assert not harness.panel.repeat_check.isEnabled()
@@ -181,6 +182,7 @@ def test_disconnecting_stops_a_running_repeat(harness: Harness):
 
 
 # ---- 两个目标真的分流 ----
+
 
 def test_sending_with_the_tunnel_target_reaches_the_service_as_tunnel(harness: Harness):
     connect(harness)
@@ -238,6 +240,7 @@ def test_the_panel_offers_both_targets_with_their_labels(harness: Harness):
 
 # ---- 模式 ----
 
+
 def test_hex_mode_parses_the_input_before_sending(harness: Harness):
     connect(harness)
     harness.panel.hex_radio.setChecked(True)
@@ -256,9 +259,7 @@ def test_multiline_hex_pasted_across_lines_is_accepted(harness: Harness):
 
     assert harness.panel.send_once() is True
 
-    assert harness.service.injections == [
-        (InjectionTarget.TUNNEL, b"\x01\x02\x03\x04\x05\x06")
-    ]
+    assert harness.service.injections == [(InjectionTarget.TUNNEL, b"\x01\x02\x03\x04\x05\x06")]
 
 
 def test_ascii_append_newline_is_honoured(harness: Harness):
@@ -291,6 +292,7 @@ def test_the_newline_option_is_disabled_in_hex_mode(harness: Harness):
 
 
 # ---- 定时重复（手动定时器） ----
+
 
 def test_repeat_sends_repeatedly_until_cancelled(harness: Harness):
     connect(harness)
@@ -342,6 +344,7 @@ def test_a_service_error_stops_the_repeat_and_unchecks_the_box(harness: Harness)
 
 
 # ---- 计数 ----
+
 
 def test_tx_counter_grows_with_successful_sends(harness: Harness):
     connect(harness)
@@ -416,6 +419,7 @@ def app_of(widget) -> QApplication:
 
 
 # ---- 真实 QTimer 下的定时重复 ----
+
 
 def test_a_real_q_timer_repeats_and_cancels(app):
     """不注入手动定时器，走真实的 QTimer：验证它确实在事件循环里重复。"""

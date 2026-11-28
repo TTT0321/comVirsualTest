@@ -52,7 +52,9 @@ class FailingBackend(VirtualPortBackend):
     def list_ports(self) -> list[VirtualPort]:
         return [
             VirtualPort(
-                com_name="COM5", peer="COM6", backend_name=self.name,
+                com_name="COM5",
+                peer="COM6",
+                backend_name=self.name,
                 device_ids=("CNCA1",),
             )
         ]
@@ -130,6 +132,7 @@ def test_failed_list_marks_the_list_as_unreadable_instead_of_empty(app):
     空列表会让「明明建过的端口对消失」看起来像工具坏了。失败时列表里要
     有一行明确说明读不到，而且这一行不可选中（选它没有意义）。
     """
+
     class BrokenList(FailingBackend):
         def list_ports(self) -> list[VirtualPort]:
             raise DriverError("setupc list 失败", exit_code=2, output="拒绝访问。")
@@ -144,6 +147,7 @@ def test_failed_list_marks_the_list_as_unreadable_instead_of_empty(app):
 
 def test_a_genuinely_empty_list_shows_nothing(app):
     """确实没有端口对时不该出现「无法读取」那行。"""
+
     class EmptyList(FailingBackend):
         def list_ports(self) -> list[VirtualPort]:
             return []
@@ -192,6 +196,7 @@ def test_a_successful_refresh_clears_a_previous_list_error(app):
 
 # ---- 后端切换 ----
 
+
 def test_both_backends_are_selectable_and_hhd_comes_first(app):
     tab = ClientTab(Config(), backend=FailingBackend())
 
@@ -223,16 +228,12 @@ def test_switching_backend_rebuilds_it_and_refreshes_the_port_list(app, monkeypa
     monkeypatch.setattr(client_tab, "make_backend", fake_make_backend)
     tab = ClientTab(Config(backend="com0com"))
 
-    assert [tab.port_list.item(i).text() for i in range(tab.port_list.count())] == [
-        "COM5  ↔  COM6"
-    ]
+    assert [tab.port_list.item(i).text() for i in range(tab.port_list.count())] == ["COM5  ↔  COM6"]
 
     tab.backend_combo.setCurrentIndex(tab.backend_combo.findData("hhd"))
 
     assert built[-1] == "hhd"
-    assert [tab.port_list.item(i).text() for i in range(tab.port_list.count())] == [
-        "COM8  ↔  COM9"
-    ]
+    assert [tab.port_list.item(i).text() for i in range(tab.port_list.count())] == ["COM8  ↔  COM9"]
     tab.deleteLater()
 
 

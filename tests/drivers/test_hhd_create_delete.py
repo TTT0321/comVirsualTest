@@ -13,9 +13,7 @@ from remote_serial_tool.drivers.hhd import HhdBackend
 from tests.fakes import FakeRunner
 
 BEFORE = "1 local bridges configured on this computer:\nCOM8 <-> COM9\n"
-AFTER_ADDED = (
-    "2 local bridges configured on this computer:\nCOM8 <-> COM9\nCOM20 <-> COM21\n"
-)
+AFTER_ADDED = "2 local bridges configured on this computer:\nCOM8 <-> COM9\nCOM20 <-> COM21\n"
 STILL_THERE = "1 local bridges configured on this computer:\nCOM20 <-> COM21\n"
 # 删掉 20 之后：20 没了，21 作为孤立设备还在——这正是实测到的 HHD 行为
 ONLY_21_LEFT = "1 local bridges configured on this computer:\nCOM21 <-> COM21\n"
@@ -37,15 +35,14 @@ def make_backend(runner: FakeRunner, elevated: FakeRunner, path: str) -> HhdBack
 
 # ---- create ----
 
+
 def test_create_constructs_the_bridge_ports_command(rspcli):
     runner = FakeRunner([(0, BEFORE), (0, AFTER_ADDED)])
     elevated = FakeRunner([(0, "")])
 
     make_backend(runner, elevated, rspcli).create(20)
 
-    assert elevated.commands == [
-        [rspcli, "-create", "bridge", "--bridge-ports", "20,21"]
-    ]
+    assert elevated.commands == [[rspcli, "-create", "bridge", "--bridge-ports", "20,21"]]
 
 
 def test_create_without_a_number_lets_the_driver_choose(rspcli):
@@ -133,6 +130,7 @@ def test_create_uses_the_elevated_runner_not_the_plain_one(rspcli):
 
 # ---- delete ----
 
+
 def test_delete_removes_both_ends_of_the_pair(rspcli):
     """实测：`-delete N` 只删一端，另一端会变成孤儿设备留在系统里。
 
@@ -141,10 +139,10 @@ def test_delete_removes_both_ends_of_the_pair(rspcli):
     """
     runner = FakeRunner(
         [
-            (0, ""),            # -delete 20
+            (0, ""),  # -delete 20
             (0, ONLY_21_LEFT),  # 复查 20：桥接里已没有它
-            (0, ""),            # -delete 21
-            (0, GONE),          # 复查 21：桥接里也没有它
+            (0, ""),  # -delete 21
+            (0, GONE),  # 复查 21：桥接里也没有它
         ]
     )
     elevated = FakeRunner()
@@ -160,10 +158,10 @@ def test_delete_accepts_a_bare_number_in_the_port_name(rspcli):
     twelve = "1 local bridges configured on this computer:\nCOM12 <-> COM13\n"
     runner = FakeRunner(
         [
-            (0, ""),        # -delete 12
-            (0, twelve),    # 复查 12：还在（假数据固定返回同一份）
-            (0, ""),        # -delete 13
-            (0, GONE),      # 复查 13：不在
+            (0, ""),  # -delete 12
+            (0, twelve),  # 复查 12：还在（假数据固定返回同一份）
+            (0, ""),  # -delete 13
+            (0, GONE),  # 复查 13：不在
         ]
     )
     elevated = FakeRunner()
@@ -211,9 +209,9 @@ def test_delete_retries_elevated_when_the_plain_run_is_refused(rspcli):
     runner = FakeRunner(
         [
             (-1, "The requested operation requires elevation"),  # -delete 20 被拒
-            (0, ONLY_21_LEFT),                                   # 复查 20
-            (0, ""),                                             # -delete 21
-            (0, GONE),                                           # 复查 21
+            (0, ONLY_21_LEFT),  # 复查 20
+            (0, ""),  # -delete 21
+            (0, GONE),  # 复查 21
         ]
     )
     elevated = FakeRunner([(0, "")])

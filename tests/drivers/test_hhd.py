@@ -16,11 +16,7 @@ from tests.fakes import FakeRunner
 RSPCLI = r"C:\Program Files\HHD Software\Virtual Serial Port Tools\rspcli.exe"
 
 # 实测格式：一行计数头，随后每对一行 `COMx <-> COMy`
-REAL_LIST_OUTPUT = (
-    "2 local bridges configured on this computer:\n"
-    "COM8 <-> COM9\n"
-    "COM11 <-> COM12\n"
-)
+REAL_LIST_OUTPUT = "2 local bridges configured on this computer:\nCOM8 <-> COM9\nCOM11 <-> COM12\n"
 
 
 @pytest.fixture
@@ -35,6 +31,7 @@ def make_backend(runner: FakeRunner, path: str = RSPCLI) -> HhdBackend:
 
 
 # ---- probe ----
+
 
 def test_probe_reports_true_when_rspcli_exists(rspcli):
     assert make_backend(FakeRunner(), rspcli).probe() is True
@@ -57,6 +54,7 @@ def test_probe_does_not_run_any_command(rspcli):
 
 
 # ---- list_ports ----
+
 
 def test_list_ports_parses_the_real_rspcli_format(rspcli):
     runner = FakeRunner([(0, REAL_LIST_OUTPUT)])
@@ -144,9 +142,7 @@ def test_list_ports_raises_driver_error_carrying_the_hresult(rspcli):
 
 
 def test_list_ports_explains_that_elevation_is_required(rspcli):
-    runner = FakeRunner(
-        [(-1, "OSError: [WinError 740] 请求的操作需要提升。")]
-    )
+    runner = FakeRunner([(-1, "OSError: [WinError 740] 请求的操作需要提升。")])
 
     with pytest.raises(DriverError) as caught:
         make_backend(runner, rspcli).list_ports()
@@ -174,6 +170,7 @@ def test_backend_reports_its_identity():
 
 # ---- 输出编码 ----
 
+
 def test_gbk_output_is_decoded():
     """中文 Windows 上 rspcli 的报错可能是 GBK。"""
     raw = "操作错误：找不到端口 COM5。".encode("gbk")
@@ -182,14 +179,14 @@ def test_gbk_output_is_decoded():
 
 
 def test_utf8_output_is_decoded():
-    raw = "Operation error: COM5 is not found.".encode("utf-8")
+    raw = b"Operation error: COM5 is not found."
 
     assert decode_hhd_output(raw) == "Operation error: COM5 is not found."
 
 
 def test_utf8_output_with_chinese_is_not_mangled():
     """先试 UTF-8，成功就不该再走 GBK——否则中文会变成乱码。"""
-    raw = "成功创建：COM8 <-> COM9。".encode("utf-8")
+    raw = "成功创建：COM8 <-> COM9。".encode()
 
     assert decode_hhd_output(raw) == "成功创建：COM8 <-> COM9。"
 

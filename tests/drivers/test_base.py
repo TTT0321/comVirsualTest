@@ -89,6 +89,7 @@ def test_driver_error_carries_the_raw_driver_output():
 
 # ---- 控制台解码 ----
 
+
 def test_decode_console_uses_the_oem_code_page():
     assert decode_console("拒绝访问。".encode("gbk")) == "拒绝访问。"
 

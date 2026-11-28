@@ -27,11 +27,9 @@ from remote_serial_tool.core.injection import (
 from remote_serial_tool.core.observer import Direction
 from remote_serial_tool.core.serial_ports import SerialSettings
 from remote_serial_tool.core.tunnel import Tunnel, TunnelState, TunnelWriteError
-from tests.fakes import FakeTransport, ManualScheduler, VirtualClock, wait_for
-
 from tests.core.test_client_service import RemoteEnd
 from tests.core.test_serial_transport import FakeSerial
-
+from tests.fakes import FakeTransport, ManualScheduler, VirtualClock, wait_for
 
 # ---- 隧道层：写 B 侧 ----
 
@@ -51,7 +49,7 @@ class TunnelHarness:
             on_traffic=lambda d, ts, data: self.traffic.append((d, ts, data)),
         )
 
-    def start_running(self) -> "TunnelHarness":
+    def start_running(self) -> TunnelHarness:
         self.tunnel.start()
         assert wait_for(lambda: self.tunnel.state is TunnelState.RUNNING)
         return self
@@ -138,11 +136,11 @@ class ServiceHarness:
         assert self.serials, "串口从未被打开"
         return self.serials[-1]
 
-    def start_running(self) -> "ServiceHarness":
+    def start_running(self) -> ServiceHarness:
         self.service.start()
-        assert wait_for(
-            lambda: self.service.state is TunnelState.RUNNING, timeout=5.0
-        ), f"隧道没有进入 Running，当前是 {self.service.state}"
+        assert wait_for(lambda: self.service.state is TunnelState.RUNNING, timeout=5.0), (
+            f"隧道没有进入 Running，当前是 {self.service.state}"
+        )
         return self
 
     def close(self) -> None:

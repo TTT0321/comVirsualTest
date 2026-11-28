@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
-from typing import Callable, Sequence
+from collections.abc import Callable, Sequence
 
 # 管理员组在 access token 里的 SID
 _ADMIN_SID = "S-1-5-32-544"

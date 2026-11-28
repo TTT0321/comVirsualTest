@@ -24,7 +24,7 @@ from remote_serial_tool.core.observer import Direction
 from remote_serial_tool.core.serial_ports import SerialSettings
 from remote_serial_tool.core.tunnel import TunnelState
 
-TOOL_PORT = "COM8"      # 工具占用的一端
+TOOL_PORT = "COM8"  # 工具占用的一端
 THIRD_PARTY_PORT = "COM9"  # 第三方程序占用的一端
 FAILURES: list[str] = []
 
@@ -95,7 +95,7 @@ class Server:
                 continue
             try:
                 chunk = conn.recv(size - len(chunks))
-            except (socket.timeout, TimeoutError):
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -198,7 +198,8 @@ def main() -> int:
         print("\n== 5. 工具旁观到两个方向 ==")
         check(
             "流量区看到 串口→TCP 与 TCP→串口",
-            {d for d, _, _ in traffic} == {
+            {d for d, _, _ in traffic}
+            == {
                 Direction.SERIAL_TO_TCP,
                 Direction.TCP_TO_SERIAL,
             },
@@ -245,9 +246,7 @@ def main() -> int:
         check(f"{THIRD_PARTY_PORT} 能被重新打开", can_open(THIRD_PARTY_PORT))
 
         print("\n== 线程检查 ==")
-        leaked = [
-            t for t in threading.enumerate() if t.is_alive() and "tunnel" in t.name.lower()
-        ]
+        leaked = [t for t in threading.enumerate() if t.is_alive() and "tunnel" in t.name.lower()]
         check("没有残留的隧道线程", leaked == [])
         if leaked:
             print(f"       残留：{leaked}")

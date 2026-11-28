@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import shutil
-import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -352,10 +351,7 @@ def verify_no_broken_qt_imports(target_dir: Path) -> None:
             pe.parse_data_directories(
                 directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"]]
             )
-            imports = [
-                entry.dll.decode()
-                for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])
-            ]
+            imports = [entry.dll.decode() for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])]
             pe.close()
         except pefile.PEFormatError:
             continue
@@ -383,8 +379,8 @@ def verify_runtime_is_complete(target_dir: Path) -> None:
     root = runtime_root(target_dir)
 
     required = (
-        "base_library.zip",     # 标准库，缺了连 encodings 都导不进来
-        "python312.dll",        # 解释器本体（版本升级时这里要跟着改）
+        "base_library.zip",  # 标准库，缺了连 encodings 都导不进来
+        "python312.dll",  # 解释器本体（版本升级时这里要跟着改）
         "python3.dll",
         "VCRUNTIME140.dll",
         "_socket.pyd",
