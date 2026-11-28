@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 pytest.importorskip("PySide6.QtWidgets")
@@ -14,6 +16,16 @@ from remote_serial_tool.drivers.base import VirtualPort, VirtualPortBackend
 from remote_serial_tool.ui import client_tab, server_tab
 from remote_serial_tool.ui.client_tab import ClientTab
 from remote_serial_tool.ui.server_tab import ServerTab
+
+
+def local_stamp(timestamp: float) -> str:
+    """按本机时区算出期望的时间戳文本。
+
+    不能写死 `08:00:01`——那假设了 UTC+8，CI 在 UTC 上会渲染成 `00:00:01`。
+    这里只钉格式，时区换算交给 datetime。
+    """
+    moment = datetime.fromtimestamp(timestamp)
+    return f"{moment:%H:%M:%S}.{moment.microsecond // 1000:03d}"
 
 
 @pytest.fixture(scope="module")
@@ -85,7 +97,7 @@ def test_the_saved_file_keeps_the_timestamp(client, tmp_path, monkeypatch):
 
     client.save_log()
 
-    assert "[08:00:01.234]" in target.read_text(encoding="utf-8")
+    assert f"[{local_stamp(1735689601.234)}]" in target.read_text(encoding="utf-8")
 
 
 def test_cancelling_the_dialog_writes_nothing_and_does_not_complain(client, tmp_path, monkeypatch):

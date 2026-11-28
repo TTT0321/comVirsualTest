@@ -9,6 +9,7 @@ com0com 的 install/remove 需要管理员权限，普通 `subprocess.run` 会�
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
@@ -105,19 +106,22 @@ def run_elevated(
     if sys.platform != "win32":
         return _run_fallback(command)
 
-    if _already_elevated():
-        return run_subprocess(command, timeout=timeout_ms / 1000)
-
-    import ctypes
-    import os
-    from ctypes import wintypes
-
+    # 空命令与路径校验必须在任何分支之前。已提权时下面会直接走
+    # run_subprocess，它拿到空 argv 会抛 IndexError、拿到不存在的路径会抛
+    # FileNotFoundError——校验放到提权分支后面，这两条路就漏了，而且报错
+    # 会随当前进程是否管理员而变化。校验前置后两条路给出同一条中文说明。
     if not command:
         return -1, "提权执行失败：命令为空"
 
     executable = command[0]
     if not os.path.isfile(executable):
         return -1, f"提权执行失败：可执行文件不存在 {executable!r}"
+
+    if _already_elevated():
+        return run_subprocess(command, timeout=timeout_ms / 1000)
+
+    import ctypes
+    from ctypes import wintypes
 
     _SHELLEXECUTEINFOW = _shell_execute_ex_w()
 

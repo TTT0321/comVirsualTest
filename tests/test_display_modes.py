@@ -6,6 +6,8 @@ HEX 的输出形状被 test_traffic_format.py 钉住，这里补上另外两种�
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 from remote_serial_tool.core.observer import (
@@ -18,8 +20,19 @@ from remote_serial_tool.core.observer import (
     format_traffic_line,
 )
 
-TIMESTAMP = 1735689601.234  # 2025-01-01 08:00:01.234 本地时区
+TIMESTAMP = 1735689601.234
 DATA = b"AT+GMR\r\n"
+
+
+def local_stamp(timestamp: float) -> str:
+    """按本机时区算出期望的时间戳文本。
+
+    不能写死 `08:00:01`——那假设了 UTC+8。CI 跑在 UTC 上，同一个时间戳会
+    渲染成 `00:00:01`。这里独立算一遍本地时刻，只钉格式（HH:MM:SS.mmm），
+    不钉时区；时区换算本身是 datetime 的事，不该由这个测试来验证。
+    """
+    moment = datetime.fromtimestamp(timestamp)
+    return f"{moment:%H:%M:%S}.{moment.microsecond // 1000:03d}"
 
 
 def test_the_default_mode_is_still_hex():
@@ -57,7 +70,7 @@ def test_hex_ascii_mode_shows_both_forms():
 def test_all_three_modes_keep_the_stamp_and_direction():
     for mode in DisplayMode:
         line = format_traffic_line(Direction.TCP_TO_SERIAL, TIMESTAMP, b"\x01", mode)
-        assert line.startswith("[08:00:01.234] TCP→串口  ")
+        assert line.startswith(f"[{local_stamp(TIMESTAMP)}] TCP→串口  ")
 
 
 def test_every_mode_has_a_label_for_the_dropdown():
@@ -98,5 +111,5 @@ def test_hiding_one_direction_does_not_change_the_other_ones_text():
     display = TrafficDisplay(mode=DisplayMode.ASCII, show_tcp_to_serial=False)
 
     assert display.format(Direction.SERIAL_TO_TCP, TIMESTAMP, b"OK") == (
-        "[08:00:01.234] 串口→TCP  |OK|"
+        f"[{local_stamp(TIMESTAMP)}] 串口→TCP  |OK|"
     )

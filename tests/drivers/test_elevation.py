@@ -65,6 +65,31 @@ def test_missing_executable_is_reported_before_launching(tmp_path):
     assert "不存在" in output
 
 
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ([], "命令为空"),
+        ([r"C:\nope\nope.exe", "install"], "不存在"),
+    ],
+)
+def test_validation_does_not_depend_on_whether_we_are_already_elevated(
+    monkeypatch, command, expected
+):
+    """已提权时也必须给出同样的中文说明，而不是让子进程抛异常。
+
+    真实场景：打包版靠 manifest 一启动就是管理员，走的是 run_subprocess
+    分支。若校验排在提权判断之后，这条路上空命令会抛 IndexError、不存在
+    的路径会抛 FileNotFoundError，而 CI 的 Windows runner 恰好是管理员，
+    于是只有 CI 会红——本地永远复现不了。
+    """
+    monkeypatch.setattr(elevation, "_already_elevated", lambda: True)
+
+    exit_code, output = elevation.run_elevated(command)
+
+    assert exit_code != 0
+    assert expected in output
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="引号规则只在 Windows 生效")
 def test_windows_quotes_arguments_containing_spaces():
     assert elevation._quote("PortName=COM5") == "PortName=COM5"
