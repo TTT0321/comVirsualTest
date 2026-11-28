@@ -36,6 +36,12 @@ target-version = "py312"
 # 它连自己的 F821 都有，修它没有意义。
 extend-exclude = ["remote_serial_tool.py"]
 
+[tool.ruff.format]
+# 不碰 Markdown 里的代码块。docs/ 与 v5 计划文档中的示例是历史记录，
+# 重排它们只会产生与本次改动无关的噪音。（ruff.format 只认 exclude，
+# 不认 extend-exclude，所以这里要重复写一遍要排除的路径。）
+exclude = ["remote_serial_tool.py", "*.md"]
+
 [tool.ruff.lint]
 # E/F 是底裤：F811（重复定义）与 F401（未用 import）都在这两组里。
 # 这两个规则各自抓到过一次真实失误——编辑留下重复方法体、改完没删 import。
